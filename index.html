@@ -1,0 +1,1411 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>案場相簿</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="config.js"></script>
+<script>
+  // 只在本機測試時載入模擬後端（網址加 ?mock=owner 或 ?mock=viewer）
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /[?&]mock=/.test(location.search)) document.write('<script src="mock-api.js"><\/script>');
+</script>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
+<style>
+:root{
+  --bg:#E9ECEA; --surface:#FFFFFF; --sunk:#F3F5F4; --ink:#1D2528; --muted:#5D686C; --line:#CDD3D1;
+  --accent:#F2B705; --on-accent:#1D2528; --teal:#2F5D58; --danger:#B3261E;
+  --sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC",system-ui,sans-serif;
+  --num:"Barlow Semi Condensed","Noto Sans TC","PingFang TC",system-ui,sans-serif;
+  color-scheme:light;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#151A1C; --surface:#1F2629; --sunk:#192022; --ink:#E8ECEA; --muted:#9AA5A8; --line:#33403F;
+    --teal:#7FB8B0; --danger:#F2867E; color-scheme:dark;
+  }
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]:not([hidden=until-found i]){display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.6 var(--sans);-webkit-text-size-adjust:100%}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+
+/* header */
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--bg)}
+.top-row{max-width:1100px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:14px 16px 8px;flex-wrap:wrap}
+.top h1{margin:0;font-size:20px;font-weight:700;letter-spacing:.04em}
+.top .sp{flex:1}
+.who{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);min-width:0}
+.who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}
+.role{font-size:12px;padding:1px 8px;border-radius:999px;background:var(--sunk);border:1px solid var(--line);color:var(--ink);white-space:nowrap}
+.tabs-wrap{border-bottom:1px solid var(--line)}
+.tabs{max-width:1100px;margin:0 auto;display:flex;gap:2px;overflow-x:auto;padding:0 8px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{position:relative;border:0;background:none;padding:10px 12px 13px;font-weight:500;color:var(--muted);white-space:nowrap;cursor:pointer;display:flex;align-items:center;gap:7px}
+.tab .dot{width:9px;height:9px;border-radius:50%;flex:none}
+.tab[aria-selected="true"]{color:var(--ink)}
+.tab[aria-selected="true"]::after{
+  content:"";position:absolute;left:6px;right:6px;bottom:-1px;height:7px;border-radius:1px;
+  background:
+    repeating-linear-gradient(90deg,var(--on-accent) 0 1px,transparent 1px 5px) left top/100% 3px no-repeat,
+    repeating-linear-gradient(90deg,var(--on-accent) 0 1.5px,transparent 1.5px 25px) left top/100% 5px no-repeat,
+    var(--accent);
+}
+
+main{max-width:1100px;margin:0 auto;padding:18px 16px 40px}
+
+/* controls */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-weight:500;font-size:14px;cursor:pointer;white-space:nowrap;text-decoration:none}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.primary:hover{filter:brightness(.96)}
+.btn.danger{color:var(--danger);border-color:transparent;background:none;padding:0 8px}
+.btn.small{min-height:32px;padding:0 10px;font-size:13px}
+.btn.link{border-color:transparent;background:none;padding:0 6px;color:var(--teal)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.icon{border:0;background:none;width:36px;height:36px;border-radius:8px;cursor:pointer;font-size:18px;color:var(--muted)}
+.icon:hover{background:var(--sunk);color:var(--ink)}
+select.plain{min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:0 8px}
+
+/* login / message */
+.card{max-width:440px;margin:40px auto;padding:28px 24px;background:var(--surface);border:1px solid var(--line);border-radius:14px;text-align:center}
+.card h2{margin:0 0 8px;font-size:20px}
+.card p{margin:0 0 18px;color:var(--muted)}
+.card .gsi{display:flex;justify-content:center;min-height:44px}
+.card .err{color:var(--danger)}
+
+/* calendar */
+.cal-layout{display:grid;gap:22px}
+@media (min-width:900px){.cal-layout{grid-template-columns:430px 1fr;align-items:start}.cal-box{position:sticky;top:calc(env(safe-area-inset-top,0px) + 112px)}}
+.cal-head{display:flex;align-items:center;gap:6px;margin-bottom:10px}
+.cal-head h2{margin:0 6px 0 0;font:600 24px/1 var(--num);letter-spacing:.01em}
+.cal-head h2 small{font:500 15px var(--sans);color:var(--muted);margin-left:2px}
+.cal-tools{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.cal-sum{font-size:13px;color:var(--muted)}
+.wk,.grid7{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.wk span{text-align:center;font-size:12px;color:var(--muted);padding-bottom:4px}
+.day{display:flex;flex-direction:column;align-items:stretch;gap:3px;min-height:60px;padding:5px 5px 4px;border:1px solid transparent;border-radius:6px;background:transparent;text-align:left;cursor:pointer}
+.day .dn{font:500 15px/1.2 var(--num);align-self:flex-start;padding:0 3px;border-radius:4px}
+.day.has{background:var(--surface);border-color:var(--line)}
+.day:hover{border-color:var(--muted)}
+.day.today .dn{background:var(--accent);color:var(--on-accent)}
+.day.sel{outline:2px solid var(--ink);outline-offset:-2px}
+.day .marks{display:flex;gap:2px}
+.day .marks i{height:4px;flex:1;border-radius:2px;max-width:18px}
+.day .cnt{margin-top:auto;font:600 12px var(--num);color:var(--muted)}
+.day.blank{visibility:hidden;pointer-events:none}
+
+.panel-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:0 0 14px}
+.panel-h h2{margin:0;font-size:19px;font-weight:700}
+.panel-h .meta{color:var(--muted);font-size:13px}
+.sgroup{margin-bottom:22px}
+.sgroup-h{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.sgroup-h b{font-weight:500}
+.sgroup-h .dot{width:10px;height:10px;border-radius:50%}
+.sgroup-h .sp{flex:1}
+
+/* photos */
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+@media (max-width:520px){.pgrid{grid-template-columns:repeat(3,1fr);gap:4px}}
+.tile{position:relative;display:block;padding:0;border:0;border-radius:6px;overflow:hidden;background:var(--sunk);aspect-ratio:4/3;cursor:pointer}
+.tile img{width:100%;height:100%;object-fit:cover;display:block}
+.tile .cap{position:absolute;left:0;right:0;bottom:0;padding:14px 6px 4px;font-size:11.5px;line-height:1.3;color:#fff;background:linear-gradient(transparent,rgb(0 0 0 / .62));text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* site view */
+.site-head{display:grid;gap:14px;padding-bottom:18px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+@media (min-width:760px){.site-head{grid-template-columns:1fr auto;align-items:end}}
+.site-head h2{margin:0 0 6px;font-size:26px;line-height:1.3;font-weight:700}
+.site-meta{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--muted);font-size:14px;margin:0}
+.site-meta span b{font-weight:500;color:var(--ink);margin-left:4px}
+.site-note{margin:8px 0 0;font-size:14px;max-width:68ch}
+.stats{display:flex;gap:22px;margin-top:12px}
+.stat{display:flex;align-items:baseline;gap:4px}
+.stat b{font:600 30px/1 var(--num)}
+.stat span{font-size:13px;color:var(--muted)}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:14px;scrollbar-width:none}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 12px;font-size:13px;white-space:nowrap;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dgroup{margin-bottom:24px}
+.dgroup h3{display:flex;align-items:baseline;gap:8px;margin:0 0 8px;font-size:15px;font-weight:500}
+.dgroup h3 .d{font:600 18px var(--num)}
+.dgroup h3 .c{color:var(--muted);font-size:13px;font-weight:400}
+
+.empty{padding:36px 20px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:10px}
+.empty p{margin:0 0 12px}
+.foot-note{margin-top:28px;font-size:12.5px;color:var(--muted);text-align:center}
+.loading{padding:60px 0;text-align:center;color:var(--muted)}
+
+/* dialogs */
+dialog{border:0;padding:0;border-radius:14px;width:min(540px,calc(100vw - 20px));max-height:calc(100dvh - 24px);background:var(--surface);color:var(--ink);box-shadow:0 20px 60px rgb(0 0 0 / .3)}
+dialog.wide{width:min(900px,calc(100vw - 20px))}
+dialog::backdrop{background:rgb(10 15 16 / .55)}
+.dlg{display:flex;flex-direction:column;max-height:calc(100dvh - 24px)}
+.dlg-head{display:flex;align-items:center;gap:8px;padding:12px 12px 8px 18px}
+.dlg-head h2{margin:0;font-size:17px;font-weight:700;flex:1}
+.dlg-body{padding:6px 18px 12px;overflow:auto;display:grid;gap:12px}
+.dlg-foot{display:flex;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
+.dlg-foot .sp{flex:1}
+label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+label.check{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:14px}
+label.check input{width:18px;height:18px;accent-color:var(--teal);flex:none}
+input:not([type=checkbox]):not([type=file]):not([type=radio]),select,textarea{width:100%;min-height:40px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--sunk);color:var(--ink);font-size:16px}
+textarea{resize:vertical;line-height:1.5}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.filebox{position:relative;border:1.5px dashed var(--line);border-radius:10px;padding:14px;text-align:center;color:var(--ink);cursor:pointer;background:var(--sunk)}
+.filebox input{position:absolute;opacity:0;width:1px;height:1px}
+.up-prev{display:flex;gap:4px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--muted)}
+.up-prev img{width:48px;height:48px;object-fit:cover;border-radius:4px}
+.progress{margin:0;font-size:14px;color:var(--teal);font-weight:500}
+.progress.err{color:var(--danger)}
+.bk-note{margin:0;font-size:13.5px;color:var(--muted)}
+.ph-stage{position:relative;background:#0d1112;display:flex;align-items:center;justify-content:center;min-height:220px;max-height:58dvh}
+.ph-stage img{max-width:100%;max-height:58dvh;display:block;object-fit:contain}
+.ph-stage .nav{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;border:0;background:rgb(255 255 255 / .85);color:#1D2528;font-size:24px;cursor:pointer}
+.ph-stage .prev{left:10px}.ph-stage .next{right:10px}
+.ph-stage .nav:disabled{display:none}
+#phCount{font:500 14px var(--num);color:var(--muted)}
+.ex-sum{margin:0;font-size:14px;color:var(--ink)}
+
+/* share dialog */
+.share-sec{display:grid;gap:10px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.share-sec:last-child{border-bottom:0}
+.share-sec h3{margin:6px 0 0;font-size:15px}
+.list{display:grid;gap:6px}
+.item{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--sunk);flex-wrap:wrap}
+.item .main{flex:1;min-width:180px;display:grid;line-height:1.4}
+.item .main b{font-weight:500;overflow-wrap:anywhere}
+.item .main small{color:var(--muted);font-size:12.5px}
+.item.off{opacity:.6}
+.site-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:4px 12px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.radios{display:flex;gap:16px;flex-wrap:wrap}
+.radios label{display:flex;align-items:center;gap:6px;color:var(--ink);font-size:14px}
+.inline{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
+@media (max-width:520px){.inline{grid-template-columns:1fr}}
+
+/* crew page */
+.crew{max-width:560px;margin:0 auto;display:grid;gap:14px}
+.crew .site-name{margin:0;font-size:24px;font-weight:700}
+.crew .box{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:grid;gap:12px}
+.crew .done{display:flex;gap:4px;flex-wrap:wrap}
+.crew .done img{width:64px;height:64px;object-fit:cover;border-radius:6px}
+
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 20px);transform:translate(-50%,20px);opacity:0;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;transition:.2s;z-index:50;pointer-events:none;max-width:calc(100vw - 32px)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-row">
+    <h1 id="appTitle">案場相簿</h1>
+    <span class="sp"></span>
+    <div class="who" id="who" hidden><span id="whoEmail"></span><span class="role" id="whoRole"></span><button class="btn small link" data-act="logout">登出</button></div>
+    <button class="btn" data-act="share" id="btnShare" hidden>分享與權限</button>
+    <button class="btn primary" data-act="new-site" id="btnNewSite" hidden>＋ 新增案場</button>
+  </div>
+  <div class="tabs-wrap" id="tabsWrap"><nav class="tabs" id="tabs" role="tablist" aria-label="案場"></nav></div>
+</header>
+<main id="main"><div class="loading">載入中…</div></main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<datalist id="areaList"></datalist>
+
+<dialog id="dlgSite"><form class="dlg" id="formSite" novalidate>
+  <div class="dlg-head"><h2 id="siteTitle">新增案場</h2><button type="button" class="icon" data-close aria-label="關閉">✕</button></div>
+  <div class="dlg-body">
+    <label>案場名稱<input name="name" maxlength="60" placeholder="例如：信義區陳宅" required></label>
+    <label>地址<input name="address" maxlength="120"></label>
+    <div class="row2">
+      <label>業主<input name="client" maxlength="40"></label>
+      <label>開工日期<input type="date" name="startDate"></label>
+    </div>
+    <label>備註<textarea name="note" rows="3" maxlength="500"></textarea></label>
+  </div>
+  <div class="dlg-foot">
+    <button type="button" class="btn danger" id="siteDelete" hidden>刪除案場</button>
+    <span class="sp"></span>
+    <button type="button" class="btn" data-close>取消</button>
+    <button type="submit" class="btn primary" id="siteSave">儲存</button>
+  </div>
+</form></dialog>
+
+<dialog id="dlgUp"><form class="dlg" id="formUp" novalidate>
+  <div class="dlg-head"><h2>上傳照片</h2><button type="button" class="icon" data-close aria-label="關閉">✕</button></div>
+  <div class="dlg-body">
+    <label>案場<select name="siteId"></select></label>
+    <label class="filebox"><span class="pick">選擇照片（可多選）</span><input type="file" name="files" accept="image/*" multiple></label>
+    <div class="up-prev"></div>
+    <div class="row2">
+      <label>日期<input type="date" name="date" required></label>
+      <label>工程項目<select name="phase"></select></label>
+    </div>
+    <label class="check"><input type="checkbox" name="useExif" checked>照片有拍攝日期時，依拍攝日期歸檔</label>
+    <label>空間位置<input name="area" list="areaList" maxlength="30" placeholder="例如：客廳"></label>
+    <label>說明<textarea name="note" rows="2" maxlength="300" placeholder="這批照片共用的說明，可留空"></textarea></label>
+    <p class="progress" hidden></p>
+  </div>
+  <div class="dlg-foot"><span class="sp"></span>
+    <button type="button" class="btn" data-close>取消</button>
+    <button type="submit" class="btn primary up-submit">上傳</button>
+  </div>
+</form></dialog>
+
+<dialog id="dlgPhoto" class="wide"><form class="dlg" id="formPhoto" novalidate>
+  <div class="dlg-head"><h2 id="phTitle">照片</h2><span id="phCount"></span><button type="button" class="icon" data-close aria-label="關閉">✕</button></div>
+  <div class="ph-stage">
+    <button type="button" class="nav prev" id="phPrev" aria-label="上一張">‹</button>
+    <img id="phImg" alt="">
+    <button type="button" class="nav next" id="phNext" aria-label="下一張">›</button>
+  </div>
+  <div class="dlg-body" style="padding-top:14px">
+    <p class="bk-note" id="phBy" hidden></p>
+    <div class="row2">
+      <label>案場<select name="siteId"></select></label>
+      <label>日期<input type="date" name="date" required></label>
+    </div>
+    <div class="row2">
+      <label>工程項目<select name="phase"></select></label>
+      <label>空間位置<input name="area" list="areaList" maxlength="30"></label>
+    </div>
+    <label>說明<textarea name="note" rows="2" maxlength="300"></textarea></label>
+  </div>
+  <div class="dlg-foot">
+    <button type="button" class="btn danger" id="phDelete">刪除照片</button>
+    <span class="sp"></span>
+    <button type="button" class="btn" data-close>關閉</button>
+    <button type="submit" class="btn primary" id="phSave">儲存變更</button>
+  </div>
+</form></dialog>
+
+<dialog id="dlgExport"><form class="dlg" id="formExport" novalidate>
+  <div class="dlg-head"><h2>匯出 PDF</h2><button type="button" class="icon" data-close aria-label="關閉">✕</button></div>
+  <div class="dlg-body">
+    <p class="ex-sum" id="exSite"></p>
+    <div class="row2">
+      <label>起始日期<input type="date" name="from"></label>
+      <label>結束日期<input type="date" name="to"></label>
+    </div>
+    <div class="row2">
+      <label>每頁照片<select name="perPage"><option value="2">2 張（大圖）</option><option value="4" selected>4 張</option><option value="6">6 張</option></select></label>
+      <label>工程項目<select name="phase"></select></label>
+    </div>
+    <label class="check"><input type="checkbox" name="showNote" checked>包含照片說明</label>
+    <label class="check"><input type="checkbox" name="cover" checked>加入封面頁</label>
+    <p class="ex-sum" id="exSum"></p>
+    <p class="progress" id="exProg" hidden></p>
+  </div>
+  <div class="dlg-foot"><span class="sp"></span>
+    <button type="button" class="btn" data-close>取消</button>
+    <button type="submit" class="btn primary" id="exSubmit">匯出 PDF</button>
+  </div>
+</form></dialog>
+
+<dialog id="dlgXl"><form class="dlg" id="formXl" novalidate>
+  <div class="dlg-head"><h2>匯出 Excel</h2><button type="button" class="icon" data-close aria-label="關閉">✕</button></div>
+  <div class="dlg-body">
+    <label>範圍<select name="scope"><option value="site">只有這個案場</option><option value="all">全部案場</option></select></label>
+    <div class="row2">
+      <label>起始日期<input type="date" name="from"></label>
+      <label>結束日期<input type="date" name="to"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="photos" checked>放入照片</label>
+    <label class="check"><input type="checkbox" name="hq">使用高畫質照片（檔案會大很多，也比較慢）</label>
+    <p class="bk-note">Excel 包含三個工作表：照片清單、每日摘要、案場資訊。</p>
+    <p class="ex-sum" id="xlSum"></p>
+    <p class="progress" id="xlProg" hidden></p>
+  </div>
+  <div class="dlg-foot"><span class="sp"></span>
+    <button type="button" class="btn" data-close>取消</button>
+    <button type="submit" class="btn primary" id="xlSubmit">匯出 Excel</button>
+  </div>
+</form></dialog>
+
+<dialog id="dlgShare" class="wide"><div class="dlg">
+  <div class="dlg-head"><h2>分享與權限</h2><button type="button" class="icon" data-close aria-label="關閉">✕</button></div>
+  <div class="dlg-body">
+    <section class="share-sec">
+      <h3>可以瀏覽的人</h3>
+      <p class="bk-note">對方用自己的 Google 帳號登入這個網頁後，只看得到你允許的案場，不能上傳、修改或刪除。只有你看得到全部內容。</p>
+      <div class="list" id="userList"></div>
+      <form id="formUser" class="box" novalidate style="display:grid;gap:10px">
+        <label>Google 帳號 Email<input name="email" type="email" inputmode="email" autocomplete="off" placeholder="例如：someone@gmail.com"></label>
+        <div class="radios" role="radiogroup" aria-label="可瀏覽範圍">
+          <label><input type="radio" name="scope" value="*" checked>全部案場（包含之後新增的）</label>
+          <label><input type="radio" name="scope" value="some">指定案場</label>
+        </div>
+        <div class="site-checks" id="userSites" hidden></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end">
+          <button type="button" class="btn" id="userCancel" hidden>取消編輯</button>
+          <button type="submit" class="btn primary" id="userSubmit">加入</button>
+        </div>
+      </form>
+    </section>
+    <section class="share-sec">
+      <h3>工班上傳連結</h3>
+      <p class="bk-note">拿到連結的人不用登入，只能把照片上傳到連結指定的案場，看不到任何照片，也不能修改。不再需要時可以停用。</p>
+      <div class="list" id="linkList"></div>
+      <form id="formLink" class="inline" novalidate>
+        <div class="row2">
+          <label>案場<select name="siteId"></select></label>
+          <label>給誰用<input name="label" maxlength="40" placeholder="例如：水電 王師傅"></label>
+        </div>
+        <button type="submit" class="btn primary">產生連結</button>
+      </form>
+    </section>
+  </div>
+</div></dialog>
+
+<dialog id="dlgConfirm"><div class="dlg">
+  <div class="dlg-head"><h2 id="cfTitle">確認</h2></div>
+  <div class="dlg-body"><p id="cfMsg" style="margin:0"></p></div>
+  <div class="dlg-foot"><span class="sp"></span>
+    <button type="button" class="btn" id="cfNo">取消</button>
+    <button type="button" class="btn primary" id="cfYes">確定</button>
+  </div>
+</div></dialog>
+
+<script>
+"use strict";
+const PHASES = ["丈量現況","拆除","保護工程","水電","泥作","防水","木作","天花板","油漆","系統櫃","地板","鋁窗門","燈具","清潔","驗收","其他"];
+const AREAS = ["全室","客廳","餐廳","廚房","主臥","次臥","兒童房","書房","主浴","客浴","玄關","陽台","走道","樓梯","外牆"];
+const SITE_COLORS = ["#2F7D74","#3A62A8","#C08A00","#8E4BA8","#4F7A28","#B03A5B","#1F8A9E","#6B6F78"];
+const WEEK = "日一二三四五六";
+const CFG = window.APP_CONFIG || {};
+const PARAMS = new URLSearchParams(location.search);
+const UPLOAD_TOKEN = PARAMS.get("u");
+const MOCK = typeof window.MOCK_API === "function";
+const TOKEN_KEY = "site-photos.idToken";
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad = n => String(n).padStart(2, "0");
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parseYmd = s => { const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d); };
+const fmtDate = s => { const d = parseYmd(s); return `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())}（${WEEK[d.getDay()]}）`; };
+const fmtShort = s => s ? s.replace(/-/g, "/") : "";
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const today = ymd(new Date());
+
+const state = {
+  sites: [], photos: [], users: [], links: [], me: null, tab: "cal",
+  month: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+  sel: today, calSite: "all", phase: "all", ready: false
+};
+const isOwner = () => !!state.me && state.me.role === "owner";
+let idToken = null;
+
+/* ---------- toast & confirm ---------- */
+let toastTimer;
+function toast(msg){ const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 3200); }
+function askConfirm(title, msg, yes = "刪除"){
+  const d = $("#dlgConfirm");
+  $("#cfTitle").textContent = title; $("#cfMsg").textContent = msg; $("#cfYes").textContent = yes;
+  d.showModal();
+  return new Promise(res => {
+    const done = v => { d.close(); $("#cfYes").onclick = $("#cfNo").onclick = null; res(v); };
+    $("#cfYes").onclick = () => done(true);
+    $("#cfNo").onclick = () => done(false);
+    d.oncancel = () => done(false);
+  });
+}
+
+/* ---------- API ---------- */
+async function api(action, data = {}){
+  const body = {action, ...data};
+  if (UPLOAD_TOKEN) body.uploadToken = UPLOAD_TOKEN; else body.idToken = idToken;
+  let j;
+  if (MOCK) j = await window.MOCK_API(body);
+  else {
+    let r;
+    try { r = await fetch(CFG.API_URL, {method: "POST", body: JSON.stringify(body)}); }
+    catch { throw Object.assign(new Error("連不上伺服器，請檢查網路後再試一次。"), {code: "net"}); }
+    try { j = await r.json(); }
+    catch { throw Object.assign(new Error("伺服器回應異常，請稍後再試。"), {code: "server"}); }
+  }
+  if (!j.ok){
+    const e = Object.assign(new Error(j.error || "發生錯誤"), {code: j.code});
+    if (e.code === "auth" && !UPLOAD_TOKEN) onAuthExpired();
+    throw e;
+  }
+  return j.data;
+}
+const b64ToBlob = (b64, type = "image/jpeg") => { const s = atob(b64); const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return new Blob([a], {type}); };
+const blobToB64 = blob => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1]); fr.onerror = () => rej(new Error("讀取照片失敗")); fr.readAsDataURL(blob); });
+
+/* ---------- auth (Google 登入) ---------- */
+function jwtExp(t){ try { const p = t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"); return JSON.parse(atob(p)).exp * 1000; } catch { return 0; } }
+async function waitGsi(){
+  for (let i = 0; i < 100 && !(window.google && google.accounts && google.accounts.id); i++) await sleep(100);
+  if (!(window.google && google.accounts && google.accounts.id)) throw new Error("Google 登入元件載入失敗，請重新整理頁面。");
+}
+let gsiReady = false;
+async function setupGsi(){
+  if (gsiReady || MOCK) return;
+  await waitGsi();
+  google.accounts.id.initialize({client_id: CFG.CLIENT_ID, callback: r => onCredential(r.credential), auto_select: true, itp_support: true, use_fedcm_for_prompt: true});
+  gsiReady = true;
+}
+function onCredential(c){ idToken = c; try { localStorage.setItem(TOKEN_KEY, c); } catch {} loadAll(); }
+function setHeader(){
+  const me = state.me;
+  $("#who").hidden = !me;
+  if (me){
+    $("#whoEmail").textContent = me.email;
+    $("#whoRole").textContent = me.role === "owner" ? "負責人" : "瀏覽者";
+  }
+  $("#btnShare").hidden = $("#btnNewSite").hidden = !isOwner();
+  $("#tabsWrap").hidden = !state.ready;
+}
+function showCard(html){
+  state.ready = false; setHeader();
+  $("#main").innerHTML = `<div class="card">${html}</div>`;
+}
+async function showLogin(msg){
+  state.me = null;
+  showCard(`<h2>登入案場相簿</h2><p class="${msg && /過期|失敗/.test(msg) ? "err" : ""}">${esc(msg || "請用你的 Google 帳號登入。")}</p><div class="gsi" id="gsiBtn"></div>`);
+  if (MOCK){ $("#gsiBtn").innerHTML = `<button class="btn primary" data-act="mock-login">模擬登入</button>`; return; }
+  try {
+    await setupGsi();
+    google.accounts.id.renderButton($("#gsiBtn"), {theme: "outline", size: "large", text: "signin_with", shape: "pill", locale: "zh-TW"});
+    google.accounts.id.prompt();
+  } catch (e) { $("#gsiBtn").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+function onAuthExpired(){ try { localStorage.removeItem(TOKEN_KEY); } catch {} idToken = null; showLogin("登入已過期，請重新登入。"); }
+function logout(){
+  try { localStorage.removeItem(TOKEN_KEY); } catch {}
+  idToken = null; imgs.reset();
+  if (!MOCK && gsiReady) google.accounts.id.disableAutoSelect();
+  showLogin("已登出。");
+}
+async function startApp(){
+  if (MOCK){
+    const role = PARAMS.get("mock") || "owner";
+    idToken = "mock:" + role;
+    return loadAll();
+  }
+  if (!CFG.API_URL || !CFG.CLIENT_ID){
+    showCard(`<h2>還沒設定完成</h2><p>請在 config.js 填入 API_URL 和 CLIENT_ID（見「部署說明」）。</p>`); return;
+  }
+  let saved = null; try { saved = localStorage.getItem(TOKEN_KEY); } catch {}
+  if (saved && jwtExp(saved) > Date.now() + 60000){ idToken = saved; setupGsi().catch(() => {}); return loadAll(); }
+  showLogin();
+}
+async function loadAll(){
+  if (!state.ready) $("#main").innerHTML = `<div class="loading">載入中…</div>`;
+  try {
+    const d = await api("list");
+    state.me = d.me; state.sites = d.sites || []; state.photos = d.photos || [];
+    state.users = d.users || []; state.links = d.links || [];
+    state.ready = true; render();
+  } catch (e) {
+    if (e.code === "auth") return;
+    if (e.code === "denied"){
+      showCard(`<h2>沒有瀏覽權限</h2><p>${esc(e.message)}</p><button class="btn" data-act="logout">換一個帳號登入</button>`); return;
+    }
+    showCard(`<h2>資料無法載入</h2><p class="err">${esc(e.message)}</p><button class="btn" data-act="reload">再試一次</button>`);
+  }
+}
+// 登入快過期前，嘗試在背景自動續期（Google 會在可以時自動完成）
+setInterval(() => {
+  if (MOCK || UPLOAD_TOKEN || !idToken || !gsiReady) return;
+  if (jwtExp(idToken) - Date.now() < 5 * 60000) google.accounts.id.prompt();
+}, 60000);
+
+/* ---------- images (從雲端硬碟透過後端取得) ---------- */
+const imgs = {
+  urls: new Map(), full: new Map(), waiting: new Map(), queue: [], timer: null,
+  src(id){ return this.urls.get(id) || null; },
+  thumb(id){
+    if (this.urls.has(id)) return Promise.resolve(this.urls.get(id));
+    if (!this.waiting.has(id)){
+      let res; const p = new Promise(r => res = r);
+      this.waiting.set(id, {p, res}); this.queue.push(id);
+      clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 40);
+    }
+    return this.waiting.get(id).p;
+  },
+  async flush(){
+    const all = this.queue.splice(0), chunks = [];
+    for (let i = 0; i < all.length; i += 24) chunks.push(all.slice(i, i + 24));
+    await Promise.all(chunks.map(async ids => {
+      let r = {}; try { r = await api("thumbs", {ids}); } catch {}
+      for (const id of ids){
+        const w = this.waiting.get(id); this.waiting.delete(id);
+        let u = null; if (r[id]) { u = URL.createObjectURL(b64ToBlob(r[id])); this.urls.set(id, u); }
+        if (w) w.res(u);
+      }
+    }));
+  },
+  async thumbBlob(id){ const u = await this.thumb(id); if (!u) throw new Error("縮圖無法載入"); return (await fetch(u)).blob(); },
+  async blob(id){ const r = await api("file", {id}); return b64ToBlob(r.data); },
+  async fullSrc(id){
+    if (this.full.has(id)) return this.full.get(id);
+    const u = URL.createObjectURL(await this.blob(id)); this.full.set(id, u); return u;
+  },
+  forget(id){ for (const m of [this.urls, this.full]){ const u = m.get(id); if (u){ URL.revokeObjectURL(u); m.delete(id); } } },
+  reset(){ for (const m of [this.urls, this.full]){ m.forEach(u => URL.revokeObjectURL(u)); m.clear(); } }
+};
+function hydrate(root = document){
+  root.querySelectorAll("img[data-pid]:not([src])").forEach(img => {
+    imgs.thumb(img.dataset.pid).then(u => { if (u) img.src = u; });
+  });
+}
+// 依序取得多張照片，最多同時 n 張
+function pooled(list, n, fn){
+  const defs = list.map(() => { let a, b; const p = new Promise((x, y) => { a = x; b = y; }); p.catch(() => {}); return {p, a, b}; });
+  let i = 0;
+  const run = async () => { while (i < list.length){ const k = i++; try { defs[k].a(await fn(list[k])); } catch (e) { defs[k].b(e); } } };
+  for (let j = 0; j < Math.min(n, list.length); j++) run();
+  return defs.map(d => d.p);
+}
+
+/* ---------- image helpers ---------- */
+async function decode(blob){
+  try { return await createImageBitmap(blob, {imageOrientation: "from-image"}); }
+  catch {
+    return await new Promise((res, rej) => {
+      const i = new Image(); const u = URL.createObjectURL(blob);
+      i.onload = () => { URL.revokeObjectURL(u); res(i); };
+      i.onerror = () => { URL.revokeObjectURL(u); rej(new Error("無法讀取這張圖片")); };
+      i.src = u;
+    });
+  }
+}
+const dims = b => [b.naturalWidth || b.width, b.naturalHeight || b.height];
+function resize(bmp, max, q){
+  const [w0, h0] = dims(bmp); const k = Math.min(1, max / Math.max(w0, h0));
+  const c = document.createElement("canvas"); c.width = Math.round(w0*k); c.height = Math.round(h0*k);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((res, rej) => c.toBlob(b => b ? res({blob:b, w:c.width, h:c.height}) : rej(new Error("圖片處理失敗")), "image/jpeg", q));
+}
+async function exifDate(file){
+  try {
+    const buf = await file.slice(0, 196608).arrayBuffer(); const v = new DataView(buf);
+    if (v.byteLength < 4 || v.getUint16(0) !== 0xFFD8) return null;
+    let o = 2;
+    while (o + 4 < v.byteLength){
+      const m = v.getUint16(o), len = v.getUint16(o + 2);
+      if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966){
+        const t = o + 10, le = v.getUint16(t) === 0x4949;
+        const g16 = p => v.getUint16(t + p, le), g32 = p => v.getUint32(t + p, le);
+        const str = e => { const cnt = g32(e + 4), p = g32(e + 8); let s = ""; for (let i = 0; i < Math.min(cnt, 19); i++) s += String.fromCharCode(v.getUint8(t + p + i)); return s; };
+        let dt = null, exifOff = null;
+        const scan = (off, want) => { const n = g16(off); for (let i = 0; i < n; i++){ const e = off + 2 + i*12; const f = want[g16(e)]; if (f) f(e); } };
+        scan(g32(4), {0x8769: e => exifOff = g32(e + 8), 0x0132: e => dt = str(e)});
+        if (exifOff) scan(exifOff, {0x9003: e => dt = str(e)});
+        const mm = dt && dt.match(/^(\d{4}):(\d{2}):(\d{2})/);
+        return mm && mm[1] !== "0000" ? `${mm[1]}-${mm[2]}-${mm[3]}` : null;
+      }
+      if ((m & 0xFF00) !== 0xFF00) break;
+      o += 2 + len;
+    }
+  } catch {}
+  return null;
+}
+// 把一張照片縮成上傳用的大圖（1800px）和縮圖（480px）
+async function prepareFile(file, useExif, fallback){
+  const date = (useExif && await exifDate(file)) || fallback;
+  const bmp = await decode(file);
+  const full = await resize(bmp, 1800, .84), thumb = await resize(bmp, 480, .74);
+  if (bmp.close) bmp.close();
+  return {date, w: full.w, h: full.h, full: await blobToB64(full.blob), thumb: await blobToB64(thumb.blob), thumbBlob: thumb.blob};
+}
+
+/* ---------- derived data ---------- */
+const siteById = id => state.sites.find(s => s.id === id);
+const siteColor = s => SITE_COLORS[(s?.color ?? 0) % SITE_COLORS.length];
+const sortedSites = () => [...state.sites].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+const byTime = (a, b) => (a.createdAt || 0) - (b.createdAt || 0);
+function upsert(list, item, key = "id"){ const i = list.findIndex(x => x[key] === item[key]); if (i >= 0) list[i] = item; else list.push(item); }
+function groupByDate(list){
+  const m = new Map();
+  for (const p of list){ if (!m.has(p.date)) m.set(p.date, []); m.get(p.date).push(p); }
+  for (const arr of m.values()) arr.sort(byTime);
+  return m;
+}
+function capOf(p){ return [p.phase, p.area].filter(Boolean).join("／") || "未分類"; }
+function imgTag(id, alt){
+  const s = imgs.src(id);
+  return `<img ${s ? `src="${esc(s)}"` : ""} data-pid="${esc(id)}" alt="${esc(alt)}" loading="lazy" decoding="async">`;
+}
+function tile(p){ return `<button class="tile" data-act="photo" data-id="${esc(p.id)}">${imgTag(p.id, capOf(p))}<span class="cap">${esc(capOf(p))}</span></button>`; }
+
+/* ---------- render ---------- */
+function render(){
+  if (!state.ready) return;
+  setHeader();
+  if (state.tab !== "cal" && !siteById(state.tab)) state.tab = "cal";
+  const tabs = [`<button class="tab" role="tab" aria-selected="${state.tab === "cal"}" data-act="tab" data-id="cal">日曆</button>`]
+    .concat(sortedSites().map(s => `<button class="tab" role="tab" aria-selected="${state.tab === s.id}" data-act="tab" data-id="${esc(s.id)}"><span class="dot" style="background:${siteColor(s)}"></span>${esc(s.name)}</button>`));
+  $("#tabs").innerHTML = tabs.join("");
+  $("#main").innerHTML = state.tab === "cal" ? viewCalendar() : viewSite(siteById(state.tab));
+  const sel = $(".tab[aria-selected=true]"); if (sel) sel.scrollIntoView({block:"nearest", inline:"nearest"});
+  const area = new Set(AREAS); state.photos.forEach(p => p.area && area.add(p.area));
+  $("#areaList").innerHTML = [...area].map(a => `<option value="${esc(a)}">`).join("");
+  hydrate();
+  if ($("#dlgShare").open) renderShare();
+}
+
+function footNote(){
+  return `<p class="foot-note">${isOwner()
+    ? "照片存在你的 Google 雲端硬碟「案場相簿」資料夾。"
+    : `你以 ${esc(state.me.email)} 登入，只能瀏覽負責人分享給你的案場。`}</p>`;
+}
+
+function viewCalendar(){
+  const m = state.month, y = m.getFullYear(), mo = m.getMonth();
+  const startDow = new Date(y, mo, 1).getDay(), days = new Date(y, mo + 1, 0).getDate();
+  if (state.calSite !== "all" && !siteById(state.calSite)) state.calSite = "all";
+  const photos = state.photos.filter(p => state.calSite === "all" || p.siteId === state.calSite);
+  const mKey = `${y}-${pad(mo + 1)}`;
+  const info = new Map();
+  for (const p of photos){
+    if (!p.date || !p.date.startsWith(mKey)) continue;
+    const o = info.get(p.date) || {n:0, sites:new Set()}; o.n++; o.sites.add(p.siteId); info.set(p.date, o);
+  }
+  const monthCount = [...info.values()].reduce((a, b) => a + b.n, 0);
+  let cells = "";
+  for (let i = 0; i < startDow; i++) cells += `<span class="day blank"></span>`;
+  for (let d = 1; d <= days; d++){
+    const key = `${mKey}-${pad(d)}`, o = info.get(key);
+    const marks = o ? [...o.sites].slice(0, 4).map(id => `<i style="background:${siteColor(siteById(id))}"></i>`).join("") : "";
+    cells += `<button class="day${o ? " has" : ""}${key === today ? " today" : ""}${key === state.sel ? " sel" : ""}" data-act="day" data-date="${key}" aria-pressed="${key === state.sel}" aria-label="${mo+1}月${d}日${o ? `，${o.n} 張照片` : ""}">
+      <span class="dn">${d}</span><span class="marks">${marks}</span>${o ? `<span class="cnt">${o.n}</span>` : ""}</button>`;
+  }
+  const siteOpts = `<option value="all">全部案場</option>` + sortedSites().map(s => `<option value="${esc(s.id)}"${state.calSite === s.id ? " selected" : ""}>${esc(s.name)}</option>`).join("");
+
+  const dayPhotos = photos.filter(p => p.date === state.sel);
+  let panel = `<div class="panel-h"><h2>${fmtDate(state.sel)}</h2><span class="meta">${dayPhotos.length ? `${dayPhotos.length} 張照片` : ""}</span></div>`;
+  if (!dayPhotos.length){
+    let msg = "這天沒有照片。";
+    if (!state.sites.length) msg = isOwner() ? "還沒有案場。先建立一個案場，再開始上傳施工照片。" : "目前沒有分享給你的案場。";
+    panel += `<div class="empty"><p>${msg}</p>
+      ${isOwner() && state.sites.length ? `<button class="btn" data-act="upload" data-date="${state.sel}"${state.calSite !== "all" ? ` data-id="${esc(state.calSite)}"` : ""}>上傳這天的照片</button>` : ""}
+      ${!state.sites.length && isOwner() ? `<button class="btn primary" data-act="new-site">＋ 新增案場</button>` : ""}</div>`;
+  } else {
+    const bySite = new Map();
+    dayPhotos.forEach(p => { if (!bySite.has(p.siteId)) bySite.set(p.siteId, []); bySite.get(p.siteId).push(p); });
+    for (const s of sortedSites()){
+      const list = bySite.get(s.id); if (!list) continue;
+      list.sort(byTime);
+      panel += `<section class="sgroup"><div class="sgroup-h"><span class="dot" style="background:${siteColor(s)}"></span><b>${esc(s.name)}</b><span class="meta" style="color:var(--muted);font-size:13px">${list.length} 張</span><span class="sp"></span><button class="btn small" data-act="tab" data-id="${esc(s.id)}">查看案場</button></div>
+        <div class="pgrid">${list.map(tile).join("")}</div></section>`;
+    }
+  }
+  return `<div class="cal-layout">
+    <section class="cal-box">
+      <div class="cal-head">
+        <h2>${y}<small>年</small> ${mo + 1}<small>月</small></h2>
+        <span style="flex:1"></span>
+        <button class="icon" data-act="month" data-d="-1" aria-label="上個月">‹</button>
+        <button class="btn small" data-act="today">今天</button>
+        <button class="icon" data-act="month" data-d="1" aria-label="下個月">›</button>
+      </div>
+      <div class="cal-tools">
+        <select class="plain" id="calSite" aria-label="篩選案場">${siteOpts}</select>
+        <span class="cal-sum">${monthCount ? `本月 ${monthCount} 張，${info.size} 天有紀錄` : "本月沒有照片"}</span>
+      </div>
+      <div class="wk">${[...WEEK].map(w => `<span>${w}</span>`).join("")}</div>
+      <div class="grid7">${cells}</div>
+    </section>
+    <section>${panel}</section>
+  </div>${footNote()}`;
+}
+
+function viewSite(s){
+  const all = state.photos.filter(p => p.siteId === s.id);
+  const phases = PHASES.filter(ph => all.some(p => p.phase === ph));
+  all.forEach(p => { if (p.phase && !phases.includes(p.phase)) phases.push(p.phase); });
+  if (state.phase !== "all" && !phases.includes(state.phase)) state.phase = "all";
+  const list = all.filter(p => state.phase === "all" || p.phase === state.phase);
+  const groups = groupByDate(list);
+  const dates = [...groups.keys()].sort().reverse();
+  const allDates = new Set(all.map(p => p.date));
+  const meta = [
+    s.address && `<span>地址<b>${esc(s.address)}</b></span>`,
+    s.client && `<span>業主<b>${esc(s.client)}</b></span>`,
+    s.startDate && `<span>開工<b>${fmtShort(s.startDate)}</b></span>`
+  ].filter(Boolean).join("");
+  let body;
+  if (!all.length){
+    body = `<div class="empty"><p>這個案場還沒有照片。</p>${isOwner() ? `<button class="btn primary" data-act="upload" data-id="${esc(s.id)}">上傳照片</button>` : ""}</div>`;
+  } else {
+    body = (phases.length > 1 ? `<div class="chips" role="group" aria-label="工程項目">
+      <button class="chip" data-act="phase" data-phase="all" aria-pressed="${state.phase === "all"}">全部</button>
+      ${phases.map(ph => `<button class="chip" data-act="phase" data-phase="${esc(ph)}" aria-pressed="${state.phase === ph}">${esc(ph)}</button>`).join("")}</div>` : "")
+      + dates.map(d => `<section class="dgroup"><h3><span class="d">${fmtShort(d)}</span><span>（${WEEK[parseYmd(d).getDay()]}）</span><span class="c">${groups.get(d).length} 張</span></h3>
+        <div class="pgrid">${groups.get(d).map(tile).join("")}</div></section>`).join("");
+  }
+  return `<section class="site-head">
+    <div>
+      <h2>${esc(s.name)}</h2>
+      ${meta ? `<p class="site-meta">${meta}</p>` : ""}
+      ${s.note ? `<p class="site-note">${esc(s.note)}</p>` : ""}
+      <div class="stats"><div class="stat"><b>${all.length}</b><span>張照片</span></div><div class="stat"><b>${allDates.size}</b><span>天紀錄</span></div></div>
+    </div>
+    <div class="actions">
+      ${isOwner() ? `<button class="btn primary" data-act="upload" data-id="${esc(s.id)}">上傳照片</button>` : ""}
+      ${isOwner() ? `<button class="btn" data-act="share-site" data-id="${esc(s.id)}">工班上傳連結</button>` : ""}
+      <button class="btn" data-act="export" data-id="${esc(s.id)}"${all.length ? "" : " disabled"}>匯出 PDF</button>
+      <button class="btn" data-act="xlsx" data-id="${esc(s.id)}"${all.length ? "" : " disabled"}>匯出 Excel</button>
+      ${isOwner() ? `<button class="btn" data-act="edit-site" data-id="${esc(s.id)}">編輯案場</button>` : ""}
+    </div>
+  </section>${body}${footNote()}`;
+}
+
+/* ---------- events ---------- */
+document.addEventListener("click", e => {
+  const c = e.target.closest("[data-close]"); if (c) { c.closest("dialog").close(); return; }
+  const t = e.target.closest("[data-act]"); if (!t || t.disabled) return;
+  const id = t.dataset.id;
+  switch (t.dataset.act){
+    case "tab": state.tab = id; state.phase = "all"; render(); window.scrollTo(0, 0); break;
+    case "new-site": openSite(); break;
+    case "edit-site": openSite(id); break;
+    case "upload": openUpload(id || (state.tab !== "cal" ? state.tab : null), t.dataset.date); break;
+    case "export": openExport(id); break;
+    case "xlsx": openXl(id); break;
+    case "photo": {
+      const ids = [...t.closest(".pgrid").querySelectorAll("[data-act=photo]")].map(b => b.dataset.id);
+      openPhoto(id, ids); break;
+    }
+    case "month": state.month = new Date(state.month.getFullYear(), state.month.getMonth() + Number(t.dataset.d), 1); render(); break;
+    case "today": state.month = new Date(new Date().getFullYear(), new Date().getMonth(), 1); state.sel = today; render(); break;
+    case "day": state.sel = t.dataset.date; render(); if (window.innerWidth < 900) $(".cal-layout > section:last-child")?.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); break;
+    case "phase": state.phase = t.dataset.phase; render(); break;
+    case "logout": logout(); break;
+    case "reload": loadAll(); break;
+    case "mock-login": startApp(); break;
+    case "share": openShare(); break;
+    case "share-site": openShare(id); break;
+    case "user-edit": editUser(t.dataset.email); break;
+    case "user-del": removeUser(t.dataset.email); break;
+    case "link-copy": copyLink(t.dataset.token); break;
+    case "link-toggle": toggleLink(t.dataset.token); break;
+    case "link-del": removeLink(t.dataset.token); break;
+  }
+});
+document.addEventListener("change", e => { if (e.target.id === "calSite"){ state.calSite = e.target.value; render(); } });
+
+const fillPhases = (sel, val, withAll) => { sel.innerHTML = (withAll ? `<option value="all">全部項目</option>` : "") + PHASES.map(p => `<option${p === val ? " selected" : ""}>${p}</option>`).join(""); if (val && !PHASES.includes(val) && val !== "all") sel.insertAdjacentHTML("beforeend", `<option selected>${esc(val)}</option>`); };
+const fillSites = (sel, val) => { sel.innerHTML = sortedSites().map(s => `<option value="${esc(s.id)}"${s.id === val ? " selected" : ""}>${esc(s.name)}</option>`).join(""); };
+const busy = (btn, on, text) => { btn.disabled = on; if (text) btn.textContent = text; };
+
+/* site dialog */
+let editingSite = null;
+function openSite(id){
+  if (!isOwner()) return;
+  const f = $("#formSite"); f.reset(); editingSite = id ? siteById(id) : null;
+  $("#siteTitle").textContent = editingSite ? "編輯案場" : "新增案場";
+  $("#siteDelete").hidden = !editingSite;
+  if (editingSite) for (const k of ["name","address","client","startDate","note"]) f.elements[k].value = editingSite[k] || "";
+  busy($("#siteSave"), false, "儲存");
+  $("#dlgSite").showModal(); setTimeout(() => f.elements.name.focus(), 50);
+}
+$("#formSite").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target;
+  const name = f.elements.name.value.trim();
+  if (!name){ f.elements.name.focus(); toast("請輸入案場名稱"); return; }
+  const site = {id: editingSite?.id, name, address: f.elements.address.value.trim(), client: f.elements.client.value.trim(), startDate: f.elements.startDate.value, note: f.elements.note.value.trim()};
+  busy($("#siteSave"), true, "儲存中…");
+  try {
+    const saved = await api("saveSite", {site});
+    upsert(state.sites, saved); $("#dlgSite").close();
+    if (!editingSite) state.tab = saved.id;
+    render(); toast(editingSite ? "已儲存案場" : "已新增案場");
+  } catch (err) { toast(err.message); }
+  finally { busy($("#siteSave"), false, "儲存"); }
+});
+$("#siteDelete").addEventListener("click", async () => {
+  const s = editingSite; if (!s) return;
+  const n = state.photos.filter(p => p.siteId === s.id).length;
+  $("#dlgSite").close();
+  if (!await askConfirm("刪除案場", `「${s.name}」與其中 ${n} 張照片都會移到雲端硬碟的垃圾桶（30 天內可以從垃圾桶救回），這個案場的工班上傳連結也會失效。`, "刪除案場")) return;
+  toast("刪除中…");
+  try {
+    await api("deleteSite", {id: s.id});
+    state.photos.filter(p => p.siteId === s.id).forEach(p => imgs.forget(p.id));
+    state.photos = state.photos.filter(p => p.siteId !== s.id);
+    state.sites = state.sites.filter(x => x.id !== s.id);
+    state.links = state.links.filter(l => l.siteId !== s.id);
+    state.tab = "cal"; render(); toast("已刪除案場");
+  } catch (err) { toast(err.message); }
+});
+
+/* upload (shared by owner dialog and crew page) */
+function bindUploadForm(f, {onDone, getMeta}){
+  let urls = [];
+  const prev = f.querySelector(".up-prev"), pick = f.querySelector(".pick"), submit = f.querySelector(".up-submit"), prog = f.querySelector(".progress");
+  const clear = () => { urls.forEach(u => URL.revokeObjectURL(u)); urls = []; prev.innerHTML = ""; };
+  const reset = () => { clear(); f.elements.files.value = ""; pick.textContent = "選擇照片（可多選）"; submit.textContent = "上傳"; submit.disabled = false; };
+  f.elements.files.addEventListener("change", e => {
+    clear(); const files = [...e.target.files];
+    pick.textContent = files.length ? `已選 ${files.length} 張，點此重新選擇` : "選擇照片（可多選）";
+    submit.textContent = files.length ? `上傳 ${files.length} 張` : "上傳";
+    files.slice(0, 10).forEach(file => { const u = URL.createObjectURL(file); urls.push(u); prev.insertAdjacentHTML("beforeend", `<img src="${u}" alt="">`); });
+    if (files.length > 10) prev.insertAdjacentHTML("beforeend", `<span>＋${files.length - 10}</span>`);
+  });
+  f.addEventListener("submit", async e => {
+    e.preventDefault(); const files = [...f.elements.files.files];
+    if (!files.length){ toast("請先選擇照片"); return; }
+    if (!f.elements.date.value){ toast("請選擇日期"); return; }
+    const meta = getMeta(); if (!meta) return;
+    const useExif = f.elements.useExif.checked, fallback = f.elements.date.value;
+    submit.disabled = true; prog.hidden = false; prog.classList.remove("err");
+    const ok = [], fails = []; let stop = null;
+    for (let i = 0; i < files.length; i++){
+      prog.textContent = `上傳中 ${i + 1} / ${files.length}…（請勿關閉頁面）`;
+      try {
+        const x = await prepareFile(files[i], useExif, fallback);
+        const r = await api("upload", {...meta, date: x.date, full: x.full, thumb: x.thumb, w: x.w, h: x.h});
+        ok.push({result: r, date: x.date, thumbBlob: x.thumbBlob});
+      } catch (err) {
+        if (["auth", "link", "denied", "notfound", "setup"].includes(err.code)){ stop = err; break; }
+        fails.push(files[i].name);
+      }
+    }
+    onDone({ok, fails, stop, total: files.length, prog});
+    reset();
+  });
+  return {reset, clear};
+}
+
+const ownerUp = bindUploadForm($("#formUp"), {
+  getMeta(){ const f = $("#formUp"); return {siteId: f.elements.siteId.value, phase: f.elements.phase.value, area: f.elements.area.value.trim(), note: f.elements.note.value.trim()}; },
+  onDone({ok, fails, stop}){
+    for (const o of ok){ state.photos.push(o.result); imgs.urls.set(o.result.id, URL.createObjectURL(o.thumbBlob)); }
+    $("#dlgUp").close();
+    if (ok.length && state.tab === "cal"){ const last = ok[ok.length - 1].date; state.sel = last; const d = parseYmd(last); state.month = new Date(d.getFullYear(), d.getMonth(), 1); }
+    render();
+    if (stop) toast(`已上傳 ${ok.length} 張，其餘停止：${stop.message}`);
+    else toast(fails.length ? `已上傳 ${ok.length} 張，${fails.length} 張失敗` : `已上傳 ${ok.length} 張照片`);
+  }
+});
+$("#dlgUp").addEventListener("close", () => ownerUp.clear());
+function openUpload(siteId, date){
+  if (!isOwner()) return;
+  if (!state.sites.length){ openSite(); return; }
+  const f = $("#formUp"); f.reset(); ownerUp.reset();
+  fillSites(f.elements.siteId, siteId || sortedSites()[0].id);
+  fillPhases(f.elements.phase, "水電");
+  f.elements.date.value = date || today;
+  f.elements.useExif.checked = !date;
+  f.querySelector(".progress").hidden = true;
+  $("#dlgUp").showModal();
+}
+
+/* photo dialog */
+let phList = [], phIdx = 0;
+function openPhoto(id, ids){ phList = ids; phIdx = Math.max(0, ids.indexOf(id)); showPhoto(); $("#dlgPhoto").showModal(); }
+function showPhoto(){
+  const p = state.photos.find(x => x.id === phList[phIdx]); if (!p){ $("#dlgPhoto").close(); return; }
+  const f = $("#formPhoto"), img = $("#phImg");
+  img.removeAttribute("src"); img.alt = capOf(p);
+  const thumb = imgs.src(p.id); if (thumb) img.src = thumb;
+  imgs.fullSrc(p.id).then(u => { if (u && phList[phIdx] === p.id) img.src = u; }).catch(() => {});
+  $("#phTitle").textContent = siteById(p.siteId)?.name || "";
+  $("#phCount").textContent = `${phIdx + 1} / ${phList.length}`;
+  $("#phPrev").disabled = phIdx === 0; $("#phNext").disabled = phIdx === phList.length - 1;
+  $("#phBy").hidden = !p.by; $("#phBy").textContent = p.by ? `上傳者：${p.by}` : "";
+  fillSites(f.elements.siteId, p.siteId); fillPhases(f.elements.phase, p.phase);
+  f.elements.date.value = p.date; f.elements.area.value = p.area || ""; f.elements.note.value = p.note || "";
+  const can = isOwner();
+  for (const el of f.elements) if (el.name) el.disabled = !can;
+  $("#phSave").hidden = $("#phDelete").hidden = !can;
+  // 預先載入下一張
+  const nx = phList[phIdx + 1]; if (nx) imgs.fullSrc(nx).catch(() => {});
+}
+$("#phPrev").addEventListener("click", () => { if (phIdx > 0){ phIdx--; showPhoto(); } });
+$("#phNext").addEventListener("click", () => { if (phIdx < phList.length - 1){ phIdx++; showPhoto(); } });
+$("#dlgPhoto").addEventListener("keydown", e => {
+  if (e.target.matches("input,textarea,select")) return;
+  if (e.key === "ArrowLeft") $("#phPrev").click(); if (e.key === "ArrowRight") $("#phNext").click();
+});
+let swipeX = null;
+$(".ph-stage").addEventListener("touchstart", e => { swipeX = e.touches[0].clientX; }, {passive: true});
+$(".ph-stage").addEventListener("touchend", e => { if (swipeX == null) return; const dx = e.changedTouches[0].clientX - swipeX; swipeX = null; if (Math.abs(dx) > 50) (dx > 0 ? $("#phPrev") : $("#phNext")).click(); });
+$("#formPhoto").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target; const p = state.photos.find(x => x.id === phList[phIdx]); if (!p || !isOwner()) return;
+  if (!f.elements.date.value){ toast("請選擇日期"); return; }
+  const photo = {id: p.id, siteId: f.elements.siteId.value, date: f.elements.date.value, phase: f.elements.phase.value, area: f.elements.area.value.trim(), note: f.elements.note.value.trim()};
+  busy($("#phSave"), true, "儲存中…");
+  try { upsert(state.photos, await api("savePhoto", {photo})); render(); toast("已儲存變更"); $("#dlgPhoto").close(); }
+  catch (err) { toast(err.message); }
+  finally { busy($("#phSave"), false, "儲存變更"); }
+});
+$("#phDelete").addEventListener("click", async () => {
+  const p = state.photos.find(x => x.id === phList[phIdx]); if (!p || !isOwner()) return;
+  $("#dlgPhoto").close();
+  if (!await askConfirm("刪除照片", "這張照片會移到雲端硬碟的垃圾桶（30 天內可以從垃圾桶救回）。", "刪除照片")) return;
+  try { await api("deletePhoto", {id: p.id}); state.photos = state.photos.filter(x => x.id !== p.id); imgs.forget(p.id); render(); toast("已刪除照片"); }
+  catch (err) { toast(err.message); }
+});
+
+/* ---------- share & permissions (owner) ---------- */
+let editingUser = null;
+function openShare(siteId){
+  if (!isOwner()) return;
+  resetUserForm();
+  const fl = $("#formLink"); fl.reset(); fillSites(fl.elements.siteId, siteId || (state.tab !== "cal" ? state.tab : sortedSites()[0]?.id));
+  renderShare();
+  $("#dlgShare").showModal();
+  if (siteId) setTimeout(() => fl.scrollIntoView({block: "nearest"}), 50);
+}
+function siteNames(ids){ return ids.map(id => siteById(id)?.name).filter(Boolean); }
+function renderShare(){
+  const users = [...state.users].sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+  $("#userList").innerHTML = users.length ? users.map(u => {
+    const all = u.sites === "*", names = all ? [] : siteNames(u.sites.split(",").filter(Boolean));
+    return `<div class="item"><div class="main"><b>${esc(u.email)}</b><small>${all ? "可瀏覽全部案場" : names.length ? "可瀏覽：" + esc(names.join("、")) : "目前沒有可瀏覽的案場"}</small></div>
+      <button class="btn small" data-act="user-edit" data-email="${esc(u.email)}">修改</button>
+      <button class="btn small danger" data-act="user-del" data-email="${esc(u.email)}">移除</button></div>`;
+  }).join("") : `<p class="bk-note">還沒有分享給任何人。</p>`;
+  const checked = new Set(editingUser && editingUser.sites !== "*" ? editingUser.sites.split(",") : []);
+  const box = $("#userSites");
+  const was = new Set([...box.querySelectorAll("input:checked")].map(i => i.value));
+  box.innerHTML = sortedSites().map(s => `<label class="check"><input type="checkbox" value="${esc(s.id)}"${checked.has(s.id) || was.has(s.id) ? " checked" : ""}>${esc(s.name)}</label>`).join("") || `<span class="bk-note">還沒有案場。</span>`;
+
+  const links = [...state.links].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  $("#linkList").innerHTML = links.length ? links.map(l => `<div class="item${l.active ? "" : " off"}"><div class="main"><b>${esc(siteById(l.siteId)?.name || "（已刪除的案場）")}・${esc(l.label)}</b><small>${l.active ? "使用中" : "已停用"}・建立於 ${fmtShort(ymd(new Date(l.createdAt || 0)))}</small></div>
+      ${l.active ? `<button class="btn small" data-act="link-copy" data-token="${esc(l.token)}">複製連結</button>` : ""}
+      <button class="btn small" data-act="link-toggle" data-token="${esc(l.token)}">${l.active ? "停用" : "重新啟用"}</button>
+      <button class="btn small danger" data-act="link-del" data-token="${esc(l.token)}">刪除</button>
+      ${l.active && shownLink === l.token ? `<input class="link-url" readonly value="${esc(linkUrl(l.token))}" aria-label="上傳連結" style="flex-basis:100%">` : ""}</div>`).join("") : `<p class="bk-note">還沒有上傳連結。</p>`;
+}
+function resetUserForm(){
+  editingUser = null; const f = $("#formUser"); f.reset();
+  f.elements.email.disabled = false; $("#userSites").hidden = true;
+  $("#userSites").querySelectorAll("input").forEach(i => i.checked = false);
+  $("#userSubmit").textContent = "加入"; $("#userCancel").hidden = true;
+}
+$("#formUser").addEventListener("change", e => { if (e.target.name === "scope") $("#userSites").hidden = e.target.value !== "some"; });
+$("#userCancel").addEventListener("click", () => { resetUserForm(); renderShare(); });
+function editUser(email){
+  const u = state.users.find(x => x.email === email); if (!u) return;
+  resetUserForm(); editingUser = u;
+  const f = $("#formUser"); f.elements.email.value = u.email; f.elements.email.disabled = true;
+  f.querySelector(`input[name=scope][value="${u.sites === "*" ? "*" : "some"}"]`).checked = true;
+  $("#userSites").hidden = u.sites === "*";
+  $("#userSubmit").textContent = "儲存"; $("#userCancel").hidden = false;
+  renderShare(); f.scrollIntoView({block: "nearest"});
+}
+$("#formUser").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target;
+  const email = f.elements.email.value.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ toast("請輸入正確的 Email"); f.elements.email.focus(); return; }
+  const all = f.querySelector("input[name=scope]:checked").value === "*";
+  const sites = all ? "*" : [...$("#userSites").querySelectorAll("input:checked")].map(i => i.value);
+  if (!all && !sites.length){ toast("請至少勾選一個案場"); return; }
+  busy($("#userSubmit"), true);
+  try {
+    await api("setUser", {email, sites});
+    const old = state.users.find(u => u.email === email);
+    upsert(state.users, {email, sites: all ? "*" : sites.join(","), addedAt: old?.addedAt || Date.now()}, "email");
+    toast(old ? "已更新權限" : `已加入 ${email}。請把網頁網址傳給對方，用這個 Google 帳號登入即可瀏覽。`);
+    resetUserForm(); renderShare();
+  } catch (err) { toast(err.message); }
+  finally { $("#userSubmit").disabled = false; }
+});
+async function removeUser(email){
+  if (!await askConfirm("移除瀏覽權限", `${email} 將無法再瀏覽任何案場。`, "移除")) return;
+  try { await api("removeUser", {email}); state.users = state.users.filter(u => u.email !== email); renderShare(); toast("已移除"); }
+  catch (err) { toast(err.message); }
+}
+const linkUrl = token => `${location.origin}${location.pathname}?u=${encodeURIComponent(token)}`;
+let shownLink = null;
+async function copyLink(token){
+  const url = linkUrl(token);
+  try { await navigator.clipboard.writeText(url); toast("已複製連結，可以貼到 LINE 傳給工班"); }
+  catch {
+    // 有些瀏覽器不允許自動複製：直接把網址顯示出來讓使用者自己複製
+    shownLink = token; renderShare();
+    const inp = $("#linkList .link-url"); if (inp){ inp.focus(); inp.select(); }
+    toast("請長按或全選下方網址複製");
+  }
+}
+$("#formLink").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target;
+  if (!f.elements.siteId.value){ toast("請先建立案場"); return; }
+  const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
+  try {
+    const link = await api("createLink", {siteId: f.elements.siteId.value, label: f.elements.label.value.trim()});
+    state.links.push(link); f.elements.label.value = ""; renderShare();
+    await copyLink(link.token);
+  } catch (err) { toast(err.message); }
+  finally { btn.disabled = false; }
+});
+async function toggleLink(token){
+  const l = state.links.find(x => x.token === token); if (!l) return;
+  try { await api("setLink", {token, active: !l.active}); l.active = !l.active; renderShare(); toast(l.active ? "連結已重新啟用" : "連結已停用，工班無法再用它上傳"); }
+  catch (err) { toast(err.message); }
+}
+async function removeLink(token){
+  try { await api("removeLink", {token}); state.links = state.links.filter(l => l.token !== token); renderShare(); toast("已刪除連結"); }
+  catch (err) { toast(err.message); }
+}
+
+/* ---------- export PDF ---------- */
+let exSite = null;
+function exPhotos(){
+  const f = $("#formExport"); const from = f.elements.from.value, to = f.elements.to.value, ph = f.elements.phase.value;
+  return state.photos.filter(p => p.siteId === exSite.id && (!from || p.date >= from) && (!to || p.date <= to) && (ph === "all" || p.phase === ph));
+}
+function exSummary(){
+  const list = exPhotos(); const per = Number($("#formExport").elements.perPage.value);
+  const days = new Set(list.map(p => p.date)).size;
+  $("#exSum").textContent = list.length ? `將匯出 ${list.length} 張照片（${days} 天），約 ${Math.ceil(list.length / per) + ($("#formExport").elements.cover.checked ? 1 : 0)} 頁以上。` : "這個範圍內沒有照片。";
+  $("#exSubmit").disabled = !list.length;
+}
+function openExport(id){
+  exSite = siteById(id); if (!exSite) return;
+  const f = $("#formExport"); const list = state.photos.filter(p => p.siteId === id);
+  const dates = list.map(p => p.date).sort();
+  f.elements.from.value = dates[0] || ""; f.elements.to.value = dates[dates.length - 1] || "";
+  fillPhases(f.elements.phase, "all", true);
+  $("#exSite").textContent = `案場：${exSite.name}`;
+  $("#exProg").hidden = true;
+  exSummary(); $("#dlgExport").showModal();
+}
+$("#formExport").addEventListener("input", exSummary);
+$("#formExport").addEventListener("change", exSummary);
+$("#formExport").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target; const list = exPhotos(); if (!list.length) return;
+  const btn = $("#exSubmit"), prog = $("#exProg"); btn.disabled = true; prog.hidden = false; prog.classList.remove("err"); prog.textContent = "準備中…";
+  try {
+    const opts = {perPage: Number(f.elements.perPage.value), showNote: f.elements.showNote.checked, cover: f.elements.cover.checked, phase: f.elements.phase.value};
+    const blob = await buildPdf(exSite, list, opts, (d, n) => { prog.textContent = `下載照片並排版中 ${d} / ${n} 張…`; });
+    const range = [...new Set(list.map(p => p.date))].sort();
+    const fname = `${exSite.name}_施工照片_${range[0].replace(/-/g, "")}-${range[range.length - 1].replace(/-/g, "")}.pdf`.replace(/[\\/:*?"<>|]/g, "_");
+    saveFile(fname, blob);
+    $("#dlgExport").close();
+  } catch (err) {
+    prog.classList.add("err"); prog.textContent = `匯出失敗：${(err && err.message) || "請稍後再試"}`;
+  } finally { btn.disabled = false; }
+});
+function saveFile(filename, blob){
+  const u = URL.createObjectURL(blob); const a = document.createElement("a");
+  a.href = u; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 10000); toast("檔案已匯出");
+}
+
+/* ---------- export Excel ---------- */
+let xlSite = null;
+const xlAll = () => $("#formXl").elements.scope.value === "all";
+function xlPhotos(){
+  const f = $("#formXl"), from = f.elements.from.value, to = f.elements.to.value, all = xlAll();
+  return state.photos.filter(p => siteById(p.siteId) && (all || p.siteId === xlSite.id) && (!from || p.date >= from) && (!to || p.date <= to));
+}
+function xlDates(){
+  const f = $("#formXl"), all = xlAll();
+  const d = state.photos.filter(p => siteById(p.siteId) && (all || p.siteId === xlSite.id)).map(p => p.date).sort();
+  f.elements.from.value = d[0] || ""; f.elements.to.value = d[d.length - 1] || "";
+}
+function xlSummary(){
+  const list = xlPhotos();
+  const sites = new Set(list.map(p => p.siteId)).size;
+  const f = $("#formXl"); f.elements.hq.disabled = !f.elements.photos.checked;
+  const mb = f.elements.photos.checked ? list.length * (f.elements.hq.checked ? 0.35 : 0.045) : 0;
+  $("#xlSum").textContent = list.length ? `將匯出 ${list.length} 筆照片紀錄${xlAll() ? `，共 ${sites} 個案場` : ""}。${mb >= 1 ? `預估檔案約 ${Math.ceil(mb)} MB。` : ""}` : "這個範圍內沒有照片。";
+  $("#xlSubmit").disabled = !list.length;
+}
+function openXl(id){
+  xlSite = siteById(id); if (!xlSite) return;
+  const f = $("#formXl"); f.elements.scope.value = "site";
+  f.elements.scope.options[0].textContent = `只有「${xlSite.name}」`;
+  f.elements.scope.options[1].hidden = state.sites.length < 2;
+  xlDates(); $("#xlProg").hidden = true; $("#xlProg").classList.remove("err");
+  xlSummary(); $("#dlgXl").showModal();
+}
+$("#formXl").addEventListener("input", xlSummary);
+$("#formXl").addEventListener("change", e => { if (e.target.name === "scope") xlDates(); xlSummary(); });
+async function buildXlsx(list, opt, onProgress){
+  const E = window.ExcelJS;
+  const order = sortedSites().map(s => s.id);
+  const sorted = [...list].sort((a, b) => order.indexOf(a.siteId) - order.indexOf(b.siteId) || a.date.localeCompare(b.date) || byTime(a, b));
+  const dow = d => WEEK[parseYmd(d).getDay()];
+  const wb = new E.Workbook(); wb.creator = "案場相簿"; wb.created = new Date();
+  const style = ws => {
+    const r = ws.getRow(1); r.font = {bold: true}; r.height = 22; r.alignment = {vertical: "middle"};
+    r.eachCell(c => { c.fill = {type: "pattern", pattern: "solid", fgColor: {argb: "FFE9ECEA"}}; });
+    ws.views = [{state: "frozen", ySplit: 1}];
+  };
+  const fit = (row, ws, align = "top") => {
+    row.alignment = {vertical: align, wrapText: true};
+    let lines = 1;
+    row.eachCell((c, i) => {
+      const w = Math.max(2, (ws.getColumn(i).width || 10) - 1);
+      const n = String(c.value ?? "").split("\n").reduce((a, ln) => a + Math.max(1, Math.ceil([...ln].reduce((u, ch) => u + (ch.charCodeAt(0) > 255 ? 2 : 1.1), 0) / w)), 0);
+      lines = Math.max(lines, n);
+    });
+    row.height = Math.max(row.height || 0, lines * 15 + 6);
+    return row;
+  };
+
+  const ws1 = wb.addWorksheet("照片清單");
+  const cols = [{header: "案場", key: "site", width: 18}, {header: "日期", key: "date", width: 12}, {header: "星期", key: "dow", width: 6}, {header: "工程項目", key: "phase", width: 11}, {header: "空間位置", key: "area", width: 10}];
+  if (opt.photos) cols.push({header: "照片", key: "img", width: 32});
+  cols.push({header: "說明", key: "note", width: 40}, {header: "上傳者", key: "by", width: 16});
+  ws1.columns = cols; style(ws1);
+  const imgCol = cols.findIndex(c => c.key === "img");
+  const BOX_W = 226, BOX_H = 165;
+  const blobs = opt.photos ? pooled(sorted, 4, p => opt.hq ? imgs.blob(p.id) : imgs.thumbBlob(p.id)) : [];
+  for (let i = 0; i < sorted.length; i++){
+    const p = sorted[i];
+    const row = ws1.addRow({site: siteById(p.siteId).name, date: fmtShort(p.date), dow: dow(p.date), phase: p.phase || "", area: p.area || "", note: p.note || "", by: p.by || ""});
+    fit(row, ws1, "middle");
+    if (opt.photos){
+      row.height = Math.max(row.height || 0, Math.round(BOX_H * 0.75) + 6);
+      try {
+        const blob = await blobs[i]; blobs[i] = null;
+        const bmp = await decode(blob); const [w, h] = dims(bmp); if (bmp.close) bmp.close();
+        const k = Math.min((BOX_W - 12) / w, (BOX_H - 10) / h);
+        const id = wb.addImage({buffer: await blob.arrayBuffer(), extension: "jpeg"});
+        ws1.addImage(id, {tl: {col: imgCol + 0.03, row: row.number - 1 + 0.03}, ext: {width: Math.round(w * k), height: Math.round(h * k)}, editAs: "oneCell"});
+      } catch { row.getCell("img").value = "照片無法載入"; }
+      onProgress(i + 1, sorted.length);
+    }
+  }
+  ws1.autoFilter = {from: {row: 1, column: 1}, to: {row: 1, column: cols.length}};
+
+  const days = new Map();
+  for (const p of sorted){
+    const k = p.siteId + "|" + p.date;
+    if (!days.has(k)) days.set(k, {site: siteById(p.siteId).name, date: p.date, n: 0, ph: new Set(), notes: []});
+    const o = days.get(k); o.n++; if (p.phase) o.ph.add(p.phase); if (p.note && !o.notes.includes(p.note)) o.notes.push(p.note);
+  }
+  const ws2 = wb.addWorksheet("每日摘要");
+  ws2.columns = [{header: "案場", key: "site", width: 18}, {header: "日期", key: "date", width: 12}, {header: "星期", key: "dow", width: 6}, {header: "照片數", key: "n", width: 8},
+    {header: "工程項目", key: "ph", width: 24}, {header: "說明", key: "notes", width: 50}];
+  style(ws2);
+  for (const o of days.values()){
+    fit(ws2.addRow({site: o.site, date: fmtShort(o.date), dow: dow(o.date), n: o.n, ph: [...o.ph].join("、"), notes: o.notes.join("；")}), ws2);
+  }
+  ws2.autoFilter = {from: {row: 1, column: 1}, to: {row: 1, column: 6}};
+
+  const ws3 = wb.addWorksheet("案場資訊");
+  ws3.columns = [{header: "案場", key: "name", width: 18}, {header: "地址", key: "address", width: 30}, {header: "業主", key: "client", width: 10}, {header: "開工日期", key: "start", width: 12},
+    {header: "照片數", key: "n", width: 8}, {header: "紀錄天數", key: "d", width: 9}, {header: "第一筆", key: "first", width: 12}, {header: "最後一筆", key: "last", width: 12}, {header: "備註", key: "note", width: 40}];
+  style(ws3);
+  for (const id of order){
+    const ps = sorted.filter(p => p.siteId === id); if (!ps.length) continue;
+    const s = siteById(id), ds = [...new Set(ps.map(p => p.date))].sort();
+    fit(ws3.addRow({name: s.name, address: s.address || "", client: s.client || "", start: fmtShort(s.startDate), n: ps.length, d: ds.length, first: fmtShort(ds[0]), last: fmtShort(ds[ds.length - 1]), note: s.note || ""}), ws3);
+  }
+  const buf = await wb.xlsx.writeBuffer();
+  if (!window.JSZip) return buf;
+  const zip = await JSZip.loadAsync(buf);
+  for (const name of Object.keys(zip.files).filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))){
+    let x = await zip.file(name).async("string");
+    const maxCol = Math.max(0, ...[...x.matchAll(/<col [^>]*?max="(\d+)"/g)].map(m => +m[1]));
+    if (maxCol < 16384){
+      const hid = `<col min="${maxCol + 1}" max="16384" width="9" hidden="1" customWidth="1"/>`;
+      x = x.includes("</cols>") ? x.replace("</cols>", hid + "</cols>") : x.replace("<sheetData", `<cols>${hid}</cols><sheetData`);
+    }
+    if (!/zeroHeight=/.test(x)) x = x.replace(/<sheetFormatPr\b/, '<sheetFormatPr zeroHeight="1"');
+    zip.file(name, x);
+  }
+  return await zip.generateAsync({type: "arraybuffer", compression: "DEFLATE"});
+}
+$("#formXl").addEventListener("submit", async e => {
+  e.preventDefault(); const list = xlPhotos(); if (!list.length) return;
+  const btn = $("#xlSubmit"), prog = $("#xlProg"); btn.disabled = true; prog.hidden = false; prog.classList.remove("err"); prog.textContent = "產生 Excel 中…";
+  try {
+    if (!window.ExcelJS) throw new Error("Excel 元件未載入，請重新整理頁面");
+    const f = $("#formXl");
+    const buf = await buildXlsx(list, {photos: f.elements.photos.checked, hq: f.elements.hq.checked}, (d, n) => { prog.textContent = `放入照片 ${d} / ${n}…`; });
+    const ds = list.map(p => p.date).sort();
+    const name = `${xlAll() ? "全部案場" : xlSite.name}_照片清單_${ds[0].replace(/-/g, "")}-${ds[ds.length - 1].replace(/-/g, "")}.xlsx`.replace(/[\\/:*?"<>|]/g, "_");
+    saveFile(name, new Blob([buf], {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+    $("#dlgXl").close();
+  } catch (err) {
+    prog.classList.add("err"); prog.textContent = `匯出失敗：${(err && err.message) || "請稍後再試"}`;
+  } finally { btn.disabled = false; }
+});
+
+/* ---------- PDF ---------- */
+async function buildPdf(site, photos, o, onProgress){
+  if (!window.jspdf) throw new Error("PDF 元件未載入，請重新整理頁面");
+  const {jsPDF} = window.jspdf;
+  const W = 1240, H = 1754, M = 84, TOP = 170, BOTTOM = H - 110;
+  const FF = `"Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC",sans-serif`;
+  const font = (w, s) => `${w} ${s}px ${FF}`;
+  const allText = site.name + (site.address || "") + (site.client || "") + photos.map(p => capOf(p) + (p.note || "")).join("") + "施工照片紀錄案場地址業主開工日期照片期間數量匯出項目第頁續張共天全部年月日一二三四五六（）／0123456789";
+  try { await Promise.all(["400","500","700"].map(w => document.fonts.load(font(w, 30), allText))); } catch {}
+
+  const cols = o.perPage === 2 ? 1 : 2, gap = 32;
+  const imgH = o.perPage === 2 ? 600 : o.perPage === 4 ? 470 : 318;
+  const capH = o.showNote ? 92 : 46, rowH = imgH + capH + 26, headH = 64;
+  const cellW = (W - 2*M - (cols - 1)*gap) / cols;
+
+  const doc = new jsPDF({unit: "mm", format: "a4", orientation: "portrait", compress: true});
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const ctx = cv.getContext("2d"); ctx.textBaseline = "alphabetic";
+  let pages = 0;
+  const flush = () => { if (pages > 0) doc.addPage(); doc.addImage(cv.toDataURL("image/jpeg", .86), "JPEG", 0, 0, 210, 297, undefined, "FAST"); pages++; };
+  const clear = () => { ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0, 0, W, H); };
+  const tape = (y, h) => {
+    ctx.fillStyle = "#F2B705"; ctx.fillRect(0, y, W, h); ctx.fillStyle = "#1D2528";
+    for (let x = 0, i = 0; x < W; x += 12, i++) ctx.fillRect(x, y, 2, i % 10 === 0 ? h * .75 : i % 5 === 0 ? h * .5 : h * .3);
+  };
+  const fitText = (t, maxW) => { if (ctx.measureText(t).width <= maxW) return t; let s = t; while (s.length && ctx.measureText(s + "…").width > maxW) s = s.slice(0, -1); return s + "…"; };
+  const wrap = (t, maxW, lines) => {
+    const out = []; let cur = "";
+    for (const ch of t.replace(/\s+/g, " ")){
+      if (ctx.measureText(cur + ch).width > maxW){ out.push(cur); cur = ch; if (out.length === lines) break; } else cur += ch;
+    }
+    if (out.length < lines && cur) out.push(cur);
+    if (out.length === lines && out.join("").length < t.replace(/\s+/g, " ").length) out[lines - 1] = fitText(out[lines - 1] + "……", maxW);
+    return out;
+  };
+  const header = () => {
+    clear(); tape(0, 22);
+    ctx.fillStyle = "#1D2528"; ctx.font = font(700, 30); ctx.fillText(fitText(site.name, W - 2*M - 300), M, 100);
+    ctx.font = font(400, 22); ctx.fillStyle = "#5D686C"; ctx.textAlign = "right"; ctx.fillText("施工照片紀錄", W - M, 100); ctx.textAlign = "left";
+    ctx.fillStyle = "#CDD3D1"; ctx.fillRect(M, 124, W - 2*M, 2);
+    ctx.fillStyle = "#5D686C"; ctx.font = font(400, 20); ctx.textAlign = "center"; ctx.fillText(`第 ${pages + 1} 頁`, W/2, H - 60); ctx.textAlign = "left";
+    return TOP;
+  };
+  const dateHead = (d, n, y, cont) => {
+    const dd = parseYmd(d);
+    ctx.fillStyle = "#1D2528"; ctx.fillRect(M, y + 6, 8, 38);
+    ctx.font = font(700, 30); ctx.fillText(`${dd.getFullYear()}/${pad(dd.getMonth()+1)}/${pad(dd.getDate())}（${WEEK[dd.getDay()]}）`, M + 22, y + 37);
+    ctx.font = font(400, 22); ctx.fillStyle = "#5D686C";
+    ctx.textAlign = "right"; ctx.fillText(cont ? `${n} 張（續）` : `${n} 張`, W - M, y + 37); ctx.textAlign = "left";
+  };
+
+  const groups = groupByDate(photos);
+  const dates = [...groups.keys()].sort();
+  const ordered = dates.flatMap(d => groups.get(d));
+  // 6 張一頁時用縮圖就夠清楚，也快很多
+  const fetchers = pooled(ordered, 4, p => o.perPage === 6 ? imgs.thumbBlob(p.id) : imgs.blob(p.id));
+  const idx = new Map(ordered.map((p, i) => [p.id, i]));
+
+  if (o.cover){
+    clear(); tape(0, 56);
+    ctx.fillStyle = "#5D686C"; ctx.font = font(500, 28); ctx.fillText("施工照片紀錄", M, 300);
+    ctx.fillStyle = "#1D2528"; ctx.font = font(700, 72);
+    wrap(site.name, W - 2*M, 2).forEach((l, i) => ctx.fillText(l, M, 400 + i*92));
+    const rows = [
+      ["地址", site.address], ["業主", site.client], ["開工日期", site.startDate && fmtShort(site.startDate)],
+      ["照片期間", `${fmtShort(dates[0])} － ${fmtShort(dates[dates.length - 1])}`],
+      ["照片數量", `${photos.length} 張，共 ${dates.length} 天`],
+      ["工程項目", o.phase === "all" ? "全部" : o.phase],
+      ["匯出日期", fmtShort(today)]
+    ].filter(r => r[1]);
+    let y = 640;
+    ctx.fillStyle = "#CDD3D1"; ctx.fillRect(M, y - 50, W - 2*M, 2);
+    for (const [k, v] of rows){
+      ctx.fillStyle = "#5D686C"; ctx.font = font(400, 26); ctx.fillText(k, M, y);
+      ctx.fillStyle = "#1D2528"; ctx.font = font(500, 28);
+      const ls = wrap(String(v), W - 2*M - 220, 2); ls.forEach((l, i) => ctx.fillText(l, M + 220, y + i*40));
+      y += 40 * ls.length + 34;
+    }
+    tape(H - 56, 56);
+    flush();
+  }
+
+  let y = header(), done = 0;
+  for (const d of dates){
+    const list = groups.get(d);
+    if (y + headH + rowH > BOTTOM){ flush(); y = header(); }
+    dateHead(d, list.length, y, false); y += headH;
+    for (let i = 0; i < list.length; i += cols){
+      if (y + rowH > BOTTOM){ flush(); y = header(); dateHead(d, list.length, y, true); y += headH; }
+      for (let c = 0; c < cols && i + c < list.length; c++){
+        const p = list[i + c], x = M + c*(cellW + gap);
+        ctx.fillStyle = "#F1F3F2"; ctx.fillRect(x, y, cellW, imgH);
+        try {
+          const k0 = idx.get(p.id); const blob = await fetchers[k0]; fetchers[k0] = null;
+          const b = await decode(blob); const [bw, bh] = dims(b);
+          const k = Math.min(cellW / bw, imgH / bh), dw = bw*k, dh = bh*k;
+          ctx.drawImage(b, x + (cellW - dw)/2, y + (imgH - dh)/2, dw, dh);
+          if (b.close) b.close();
+        } catch {
+          ctx.fillStyle = "#5D686C"; ctx.font = font(400, 22); ctx.textAlign = "center"; ctx.fillText("照片無法載入", x + cellW/2, y + imgH/2); ctx.textAlign = "left";
+        }
+        ctx.fillStyle = "#1D2528"; ctx.font = font(500, 23);
+        ctx.fillText(fitText(capOf(p), cellW), x, y + imgH + 34);
+        if (o.showNote && p.note){
+          ctx.fillStyle = "#5D686C"; ctx.font = font(400, 20);
+          wrap(p.note, cellW, 2).forEach((l, j) => ctx.fillText(l, x, y + imgH + 62 + j*26));
+        }
+        onProgress(++done, photos.length);
+      }
+      y += rowH;
+    }
+    y += 14;
+  }
+  flush();
+  return doc.output("blob");
+}
+
+/* ---------- 工班上傳頁（?u=連結代碼） ---------- */
+async function startCrew(){
+  document.title = "上傳施工照片";
+  $("#appTitle").textContent = "上傳施工照片";
+  $("#tabsWrap").hidden = true;
+  let info;
+  try { info = await api("linkInfo"); }
+  catch (e) { $("#main").innerHTML = `<div class="card"><h2>無法使用這個連結</h2><p class="err">${esc(e.message)}</p></div>`; return; }
+  const savedName = (() => { try { return localStorage.getItem("site-photos.crewName") || ""; } catch { return ""; } })();
+  $("#main").innerHTML = `<div class="crew">
+    <div><p class="bk-note">上傳到案場</p><h2 class="site-name">${esc(info.siteName)}</h2></div>
+    <form class="box" id="formCrew" novalidate>
+      <label>你的名字<input name="by" maxlength="30" autocomplete="name" placeholder="例如：王師傅" value="${esc(savedName)}" required></label>
+      <label class="filebox"><span class="pick">選擇照片（可多選）</span><input type="file" name="files" accept="image/*" multiple></label>
+      <div class="up-prev"></div>
+      <div class="row2">
+        <label>日期<input type="date" name="date" value="${today}" required></label>
+        <label>工程項目<select name="phase"></select></label>
+      </div>
+      <label class="check"><input type="checkbox" name="useExif" checked>照片有拍攝日期時，依拍攝日期歸檔</label>
+      <label>空間位置<input name="area" list="areaList" maxlength="30" placeholder="例如：客廳"></label>
+      <label>說明<textarea name="note" rows="2" maxlength="300" placeholder="例如：管線配置完成，待驗收"></textarea></label>
+      <p class="progress" hidden></p>
+      <button type="submit" class="btn primary up-submit" style="min-height:48px;font-size:16px">上傳</button>
+    </form>
+    <div class="box" id="crewDone" hidden><b id="crewDoneText"></b><div class="done" id="crewThumbs"></div></div>
+    <p class="foot-note">這個連結只能上傳照片，看不到其他照片。上傳後如需修改或刪除，請聯絡設計師。</p>
+  </div>`;
+  $("#areaList").innerHTML = AREAS.map(a => `<option value="${esc(a)}">`).join("");
+  const f = $("#formCrew");
+  fillPhases(f.elements.phase, "水電");
+  let total = 0;
+  bindUploadForm(f, {
+    getMeta(){
+      const by = f.elements.by.value.trim();
+      if (!by){ toast("請填寫你的名字"); f.elements.by.focus(); return null; }
+      try { localStorage.setItem("site-photos.crewName", by); } catch {}
+      return {by, phase: f.elements.phase.value, area: f.elements.area.value.trim(), note: f.elements.note.value.trim()};
+    },
+    onDone({ok, fails, stop, prog}){
+      total += ok.length;
+      ok.forEach(o => { const u = URL.createObjectURL(o.thumbBlob); $("#crewThumbs").insertAdjacentHTML("beforeend", `<img src="${u}" alt="">`); });
+      $("#crewDone").hidden = !total;
+      $("#crewDoneText").textContent = `這次已上傳 ${total} 張照片，謝謝！`;
+      if (stop){ prog.classList.add("err"); prog.textContent = `已上傳 ${ok.length} 張，其餘停止：${stop.message}`; }
+      else if (fails.length){ prog.classList.add("err"); prog.textContent = `已上傳 ${ok.length} 張，${fails.length} 張失敗，請再試一次。`; }
+      else { prog.textContent = `已上傳 ${ok.length} 張照片。可以繼續選擇其他照片上傳。`; }
+      f.elements.note.value = "";
+    }
+  });
+}
+
+/* ---------- 開始 ---------- */
+if (UPLOAD_TOKEN) startCrew(); else startApp();
+</script>
+</body>
+</html>
