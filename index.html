@@ -253,7 +253,7 @@ textarea{resize:vertical;line-height:1.5}
       <label>工程項目<select name="phase"></select></label>
     </div>
     <label class="check"><input type="checkbox" name="useExif" checked>照片有拍攝日期時，依拍攝日期歸檔</label>
-    <label>空間位置<input name="area" list="areaList" maxlength="30" placeholder="例如：客廳"></label>
+    <label>空間位置<input name="area" list="areaList" maxlength="30" autocomplete="off" placeholder="自行輸入，例如：1F 收銀區"></label>
     <label>說明<textarea name="note" rows="2" maxlength="300" placeholder="這批照片共用的說明，可留空"></textarea></label>
     <p class="progress" hidden></p>
   </div>
@@ -278,7 +278,7 @@ textarea{resize:vertical;line-height:1.5}
     </div>
     <div class="row2">
       <label>工程項目<select name="phase"></select></label>
-      <label>空間位置<input name="area" list="areaList" maxlength="30"></label>
+      <label>空間位置<input name="area" list="areaList" maxlength="30" autocomplete="off"></label>
     </div>
     <label>說明<textarea name="note" rows="2" maxlength="300"></textarea></label>
   </div>
@@ -355,12 +355,15 @@ textarea{resize:vertical;line-height:1.5}
     </section>
     <section class="share-sec">
       <h3>工班上傳連結</h3>
-      <p class="bk-note">拿到連結的人不用登入，只能把照片上傳到連結指定的案場，看不到任何照片，也不能修改。不再需要時可以停用。</p>
+      <p class="bk-note">拿到連結的人不用登入，可以把照片上傳到連結指定的案場，不能修改或刪除。勾選「可以看照片」的連結，還能瀏覽這個案場的所有照片。不再需要時可以停用。</p>
       <div class="list" id="linkList"></div>
       <form id="formLink" class="inline" novalidate>
-        <div class="row2">
-          <label>案場<select name="siteId"></select></label>
-          <label>給誰用<input name="label" maxlength="40" placeholder="例如：水電 王師傅"></label>
+        <div style="display:grid;gap:8px">
+          <div class="row2">
+            <label>案場<select name="siteId"></select></label>
+            <label>給誰用<input name="label" maxlength="40" placeholder="例如：水電 王師傅"></label>
+          </div>
+          <label class="check"><input type="checkbox" name="canView">可以看照片（能瀏覽這個案場的所有照片，不能修改）</label>
         </div>
         <button type="submit" class="btn primary">產生連結</button>
       </form>
@@ -380,14 +383,13 @@ textarea{resize:vertical;line-height:1.5}
 <script>
 "use strict";
 const PHASES = ["丈量現況","拆除","保護工程","水電","泥作","防水","木作","天花板","油漆","系統櫃","地板","鋁窗門","燈具","清潔","驗收","其他"];
-const AREAS = ["全室","客廳","餐廳","廚房","主臥","次臥","兒童房","書房","主浴","客浴","玄關","陽台","走道","樓梯","外牆"];
 const SITE_COLORS = ["#2F7D74","#3A62A8","#C08A00","#8E4BA8","#4F7A28","#B03A5B","#1F8A9E","#6B6F78"];
 const WEEK = "日一二三四五六";
 const CFG = window.APP_CONFIG || {};
 const PARAMS = new URLSearchParams(location.search);
 const UPLOAD_TOKEN = PARAMS.get("u");
 const MOCK = typeof window.MOCK_API === "function";
-const TOKEN_KEY = "site-photos.idToken";
+const TOKEN_KEY = "site-photos.idToken", LIST_KEY = "site-photos.list";
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -458,7 +460,22 @@ async function setupGsi(){
   google.accounts.id.initialize({client_id: CFG.CLIENT_ID, callback: r => onCredential(r.credential), auto_select: true, itp_support: true, use_fedcm_for_prompt: true});
   gsiReady = true;
 }
-function onCredential(c){ idToken = c; try { localStorage.setItem(TOKEN_KEY, c); } catch {} loadAll(); }
+function onCredential(c){ idToken = c; try { localStorage.setItem(TOKEN_KEY, c); } catch {} showCachedList(); loadAll(); }
+// 上次的案場與照片清單存在這台裝置，打開時先顯示，背景再更新
+function tokenEmail(t){ try { return JSON.parse(atob(t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email || ""; } catch { return ""; } }
+const listOwner = () => MOCK ? idToken : tokenEmail(idToken || "");
+function applyList(d){
+  state.me = d.me; state.sites = d.sites || []; state.photos = d.photos || [];
+  state.users = d.users || []; state.links = d.links || [];
+  state.ready = true; render();
+}
+function showCachedList(){
+  try {
+    const c = JSON.parse(localStorage.getItem(LIST_KEY) || "null");
+    if (c && c.who && c.who === listOwner()){ applyList(c.data); return c.json; }
+  } catch {}
+  return null;
+}
 function setHeader(){
   const me = state.me;
   $("#who").hidden = !me;
@@ -485,8 +502,8 @@ async function showLogin(msg){
 }
 function onAuthExpired(){ try { localStorage.removeItem(TOKEN_KEY); } catch {} idToken = null; showLogin("登入已過期，請重新登入。"); }
 function logout(){
-  try { localStorage.removeItem(TOKEN_KEY); } catch {}
-  idToken = null; imgs.reset();
+  try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(LIST_KEY); } catch {}
+  idToken = null; imgs.reset(); store.clear();
   if (!MOCK && gsiReady) google.accounts.id.disableAutoSelect();
   showLogin("已登出。");
 }
@@ -494,25 +511,26 @@ async function startApp(){
   if (MOCK){
     const role = PARAMS.get("mock") || "owner";
     idToken = "mock:" + role;
-    return loadAll();
+    return loadAll(showCachedList());
   }
   if (!CFG.API_URL || !CFG.CLIENT_ID){
     showCard(`<h2>還沒設定完成</h2><p>請在 config.js 填入 API_URL 和 CLIENT_ID（見「部署說明」）。</p>`); return;
   }
   let saved = null; try { saved = localStorage.getItem(TOKEN_KEY); } catch {}
-  if (saved && jwtExp(saved) > Date.now() + 60000){ idToken = saved; setupGsi().catch(() => {}); return loadAll(); }
+  if (saved && jwtExp(saved) > Date.now() + 60000){ idToken = saved; setupGsi().catch(() => {}); return loadAll(showCachedList()); }
   showLogin();
 }
-async function loadAll(){
+async function loadAll(shownJson){
   if (!state.ready) $("#main").innerHTML = `<div class="loading">載入中…</div>`;
   try {
-    const d = await api("list");
-    state.me = d.me; state.sites = d.sites || []; state.photos = d.photos || [];
-    state.users = d.users || []; state.links = d.links || [];
-    state.ready = true; render();
+    const d = await api("list"), json = JSON.stringify(d);
+    try { localStorage.setItem(LIST_KEY, JSON.stringify({who: listOwner(), json, data: d})); } catch {}
+    if (json !== shownJson || !state.ready) applyList(d);
   } catch (e) {
     if (e.code === "auth") return;
+    if (state.ready && !["denied"].includes(e.code)){ toast("無法更新資料：" + e.message); return; }
     if (e.code === "denied"){
+      try { localStorage.removeItem(LIST_KEY); } catch {}
       showCard(`<h2>沒有瀏覽權限</h2><p>${esc(e.message)}</p><button class="btn" data-act="logout">換一個帳號登入</button>`); return;
     }
     showCard(`<h2>資料無法載入</h2><p class="err">${esc(e.message)}</p><button class="btn" data-act="reload">再試一次</button>`);
@@ -525,43 +543,77 @@ setInterval(() => {
 }, 60000);
 
 /* ---------- images (從雲端硬碟透過後端取得) ---------- */
+// 看過的縮圖和原圖存在這台裝置（照片內容不會變），下次打開直接顯示；登出時清除
+const store = {
+  c: null, NAME: "site-photos-img-v1",
+  async open(){ if (this.c === null){ try { this.c = await caches.open(this.NAME); } catch { this.c = false; } } return this.c; },
+  key(kind, id){ return `${location.origin}/__img/${kind}/${encodeURIComponent(id)}`; },
+  async get(kind, id){ const c = await this.open(); if (!c) return null; try { const r = await c.match(this.key(kind, id)); return r ? await r.blob() : null; } catch { return null; } },
+  async put(kind, id, blob){ const c = await this.open(); if (!c || !blob) return; try { await c.put(this.key(kind, id), new Response(blob, {headers: {"content-type": "image/jpeg"}})); } catch {} },
+  async del(id){ const c = await this.open(); if (!c) return; for (const k of ["t", "f"]) try { await c.delete(this.key(k, id)); } catch {} },
+  async clear(){ try { await caches.delete(this.NAME); } catch {} this.c = null; }
+};
 const imgs = {
-  urls: new Map(), full: new Map(), waiting: new Map(), queue: [], timer: null,
+  urls: new Map(), full: new Map(), fullWait: new Map(), waiting: new Map(), queue: [], timer: null, active: 0,
   src(id){ return this.urls.get(id) || null; },
   thumb(id){
     if (this.urls.has(id)) return Promise.resolve(this.urls.get(id));
     if (!this.waiting.has(id)){
       let res; const p = new Promise(r => res = r);
-      this.waiting.set(id, {p, res}); this.queue.push(id);
-      clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 40);
+      this.waiting.set(id, {p, res});
+      store.get("t", id).then(b => { if (b) this.done(id, b); else { this.queue.push(id); clearTimeout(this.timer); this.timer = setTimeout(() => this.pump(), 30); } });
     }
     return this.waiting.get(id).p;
   },
-  async flush(){
-    const all = this.queue.splice(0), chunks = [];
-    for (let i = 0; i < all.length; i += 24) chunks.push(all.slice(i, i + 24));
-    await Promise.all(chunks.map(async ids => {
-      let r = {}; try { r = await api("thumbs", {ids}); } catch {}
-      for (const id of ids){
-        const w = this.waiting.get(id); this.waiting.delete(id);
-        let u = null; if (r[id]) { u = URL.createObjectURL(b64ToBlob(r[id])); this.urls.set(id, u); }
-        if (w) w.res(u);
-      }
-    }));
+  done(id, blob){
+    const w = this.waiting.get(id); this.waiting.delete(id);
+    let u = null; if (blob){ u = URL.createObjectURL(blob); this.urls.set(id, u); }
+    if (w) w.res(u);
   },
-  async thumbBlob(id){ const u = await this.thumb(id); if (!u) throw new Error("縮圖無法載入"); return (await fetch(u)).blob(); },
-  async blob(id){ const r = await api("file", {id}); return b64ToBlob(r.data); },
-  async fullSrc(id){
-    if (this.full.has(id)) return this.full.get(id);
-    const u = URL.createObjectURL(await this.blob(id)); this.full.set(id, u); return u;
+  // 小批（8 張）、同時最多 4 個請求，畫面上的先到
+  pump(){
+    while (this.active < 4 && this.queue.length){
+      const ids = this.queue.splice(0, 8); this.active++;
+      api("thumbs", {ids}).catch(() => ({})).then(r => {
+        for (const id of ids){ const b = r[id] ? b64ToBlob(r[id]) : null; if (b) store.put("t", id, b); this.done(id, b); }
+      }).finally(() => { this.active--; this.pump(); });
+    }
   },
-  forget(id){ for (const m of [this.urls, this.full]){ const u = m.get(id); if (u){ URL.revokeObjectURL(u); m.delete(id); } } },
+  remember(id, thumbBlob){ if (!thumbBlob) return; this.urls.set(id, URL.createObjectURL(thumbBlob)); store.put("t", id, thumbBlob); },
+  async thumbBlob(id){ const b = await store.get("t", id); if (b) return b; const u = await this.thumb(id); if (!u) throw new Error("縮圖無法載入"); return (await fetch(u)).blob(); },
+  async blob(id){
+    const c = await store.get("f", id); if (c) return c;
+    const r = await withRetry(() => api("file", {id})); const b = b64ToBlob(r.data); store.put("f", id, b); return b;
+  },
+  fullSrc(id){
+    if (this.full.has(id)) return Promise.resolve(this.full.get(id));
+    if (!this.fullWait.has(id)){
+      const p = this.blob(id).then(b => { const u = URL.createObjectURL(b); this.full.set(id, u); return u; }).finally(() => this.fullWait.delete(id));
+      this.fullWait.set(id, p);
+    }
+    return this.fullWait.get(id);
+  },
+  forget(id){ for (const m of [this.urls, this.full]){ const u = m.get(id); if (u){ URL.revokeObjectURL(u); m.delete(id); } } store.del(id); },
   reset(){ for (const m of [this.urls, this.full]){ m.forEach(u => URL.revokeObjectURL(u)); m.clear(); } }
 };
-function hydrate(root = document){
-  root.querySelectorAll("img[data-pid]:not([src])").forEach(img => {
-    imgs.thumb(img.dataset.pid).then(u => { if (u) img.src = u; });
-  });
+// 只載入快捲到畫面上的縮圖
+const loadImg = img => imgs.thumb(img.dataset.pid).then(u => { if (u && img.isConnected) img.src = u; });
+const seen = "IntersectionObserver" in window
+  ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting){ seen.unobserve(e.target); loadImg(e.target); } }), {rootMargin: "800px 0px"})
+  : null;
+function hydrate(root = document, fresh = false){
+  if (fresh && seen) seen.disconnect();
+  root.querySelectorAll("img[data-pid]:not([src])").forEach(img => seen ? seen.observe(img) : loadImg(img));
+}
+// 網路不穩時自動重試（伺服器忙碌、連線中斷）
+async function withRetry(fn, tries = 3){
+  for (let i = 0; ; i++){
+    try { return await fn(); }
+    catch (e) {
+      if (i >= tries - 1 || !["net", "server", "busy", "error"].includes(e.code)) throw e;
+      await sleep(1200 * (i + 1) + Math.random() * 500);
+    }
+  }
 }
 // 依序取得多張照片，最多同時 n 張
 function pooled(list, n, fn){
@@ -619,7 +671,7 @@ async function exifDate(file){
 async function prepareFile(file, useExif, fallback){
   const date = (useExif && await exifDate(file)) || fallback;
   const bmp = await decode(file);
-  const full = await resize(bmp, 1800, .84), thumb = await resize(bmp, 480, .74);
+  const full = await resize(bmp, 1600, .82), thumb = await resize(bmp, 480, .72);
   if (bmp.close) bmp.close();
   return {date, w: full.w, h: full.h, full: await blobToB64(full.blob), thumb: await blobToB64(thumb.blob), thumbBlob: thumb.blob};
 }
@@ -653,9 +705,7 @@ function render(){
   $("#tabs").innerHTML = tabs.join("");
   $("#main").innerHTML = state.tab === "cal" ? viewCalendar() : viewSite(siteById(state.tab));
   const sel = $(".tab[aria-selected=true]"); if (sel) sel.scrollIntoView({block:"nearest", inline:"nearest"});
-  const area = new Set(AREAS); state.photos.forEach(p => p.area && area.add(p.area));
-  $("#areaList").innerHTML = [...area].map(a => `<option value="${esc(a)}">`).join("");
-  hydrate();
+  hydrate(document, true);
   if ($("#dlgShare").open) renderShare();
 }
 
@@ -795,6 +845,7 @@ document.addEventListener("click", e => {
     case "user-del": removeUser(t.dataset.email); break;
     case "link-copy": copyLink(t.dataset.token); break;
     case "link-toggle": toggleLink(t.dataset.token); break;
+    case "link-view": toggleLinkView(t.dataset.token); break;
     case "link-del": removeLink(t.dataset.token); break;
   }
 });
@@ -802,6 +853,13 @@ document.addEventListener("change", e => { if (e.target.id === "calSite"){ state
 
 const fillPhases = (sel, val, withAll) => { sel.innerHTML = (withAll ? `<option value="all">全部項目</option>` : "") + PHASES.map(p => `<option${p === val ? " selected" : ""}>${p}</option>`).join(""); if (val && !PHASES.includes(val) && val !== "all") sel.insertAdjacentHTML("beforeend", `<option selected>${esc(val)}</option>`); };
 const fillSites = (sel, val) => { sel.innerHTML = sortedSites().map(s => `<option value="${esc(s.id)}"${s.id === val ? " selected" : ""}>${esc(s.name)}</option>`).join(""); };
+// 空間位置的建議清單：只列這個案場用過的名稱（常用的排前面），其他自由輸入
+function setAreaList(siteId, extra = []){
+  const count = new Map();
+  state.photos.forEach(p => { if (p.siteId === siteId && p.area) count.set(p.area, (count.get(p.area) || 0) + 1); });
+  extra.forEach(a => { if (a && !count.has(a)) count.set(a, 0); });
+  $("#areaList").innerHTML = [...count.keys()].sort((a, b) => count.get(b) - count.get(a)).map(a => `<option value="${esc(a)}">`).join("");
+}
 const busy = (btn, on, text) => { btn.disabled = on; if (text) btn.textContent = text; };
 
 /* site dialog */
@@ -846,6 +904,12 @@ $("#siteDelete").addEventListener("click", async () => {
 });
 
 /* upload (shared by owner dialog and crew page) */
+// 一次處理一張（手機記憶體有限），同時上傳 3 張；上傳中保持螢幕不休眠、離開頁面前提醒
+let uploading = 0, prepChain = Promise.resolve();
+const prepOne = (file, useExif, fallback) => { const p = prepChain.then(() => prepareFile(file, useExif, fallback)); prepChain = p.catch(() => {}); return p; };
+const newCid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+async function keepAwake(){ try { return await navigator.wakeLock.request("screen"); } catch { return null; } }
+window.addEventListener("beforeunload", e => { if (uploading){ e.preventDefault(); e.returnValue = ""; } });
 function bindUploadForm(f, {onDone, getMeta}){
   let urls = [];
   const prev = f.querySelector(".up-prev"), pick = f.querySelector(".pick"), submit = f.querySelector(".up-submit"), prog = f.querySelector(".progress");
@@ -865,18 +929,24 @@ function bindUploadForm(f, {onDone, getMeta}){
     const meta = getMeta(); if (!meta) return;
     const useExif = f.elements.useExif.checked, fallback = f.elements.date.value;
     submit.disabled = true; prog.hidden = false; prog.classList.remove("err");
-    const ok = [], fails = []; let stop = null;
-    for (let i = 0; i < files.length; i++){
-      prog.textContent = `上傳中 ${i + 1} / ${files.length}…（請勿關閉頁面）`;
+    const ok = [], fails = []; let stop = null, done = 0;
+    const show = () => { prog.textContent = `上傳中，已完成 ${done} / ${files.length} 張…（請勿關閉頁面）`; };
+    show(); uploading++;
+    const lock = await keepAwake();
+    await Promise.all(pooled(files, 3, async file => {
+      if (stop) return;
       try {
-        const x = await prepareFile(files[i], useExif, fallback);
-        const r = await api("upload", {...meta, date: x.date, full: x.full, thumb: x.thumb, w: x.w, h: x.h});
+        const x = await prepOne(file, useExif, fallback);
+        if (stop) return;
+        const cid = newCid();
+        const r = await withRetry(() => api("upload", {...meta, cid, date: x.date, full: x.full, thumb: x.thumb, w: x.w, h: x.h}));
         ok.push({result: r, date: x.date, thumbBlob: x.thumbBlob});
       } catch (err) {
-        if (["auth", "link", "denied", "notfound", "setup"].includes(err.code)){ stop = err; break; }
-        fails.push(files[i].name);
-      }
-    }
+        if (["auth", "link", "denied", "notfound", "setup"].includes(err.code)) stop = stop || err;
+        else fails.push(file.name);
+      } finally { done++; show(); }
+    }));
+    uploading--; try { lock && lock.release(); } catch {}
     onDone({ok, fails, stop, total: files.length, prog});
     reset();
   });
@@ -886,7 +956,7 @@ function bindUploadForm(f, {onDone, getMeta}){
 const ownerUp = bindUploadForm($("#formUp"), {
   getMeta(){ const f = $("#formUp"); return {siteId: f.elements.siteId.value, phase: f.elements.phase.value, area: f.elements.area.value.trim(), note: f.elements.note.value.trim()}; },
   onDone({ok, fails, stop}){
-    for (const o of ok){ state.photos.push(o.result); imgs.urls.set(o.result.id, URL.createObjectURL(o.thumbBlob)); }
+    for (const o of ok){ state.photos.push(o.result); imgs.remember(o.result.id, o.thumbBlob); }
     $("#dlgUp").close();
     if (ok.length && state.tab === "cal"){ const last = ok[ok.length - 1].date; state.sel = last; const d = parseYmd(last); state.month = new Date(d.getFullYear(), d.getMonth(), 1); }
     render();
@@ -904,8 +974,11 @@ function openUpload(siteId, date){
   f.elements.date.value = date || today;
   f.elements.useExif.checked = !date;
   f.querySelector(".progress").hidden = true;
+  setAreaList(f.elements.siteId.value);
   $("#dlgUp").showModal();
 }
+$("#formUp").elements.siteId.addEventListener("change", e => setAreaList(e.target.value));
+$("#formPhoto").elements.siteId.addEventListener("change", e => setAreaList(e.target.value));
 
 /* photo dialog */
 let phList = [], phIdx = 0;
@@ -922,6 +995,7 @@ function showPhoto(){
   $("#phBy").hidden = !p.by; $("#phBy").textContent = p.by ? `上傳者：${p.by}` : "";
   fillSites(f.elements.siteId, p.siteId); fillPhases(f.elements.phase, p.phase);
   f.elements.date.value = p.date; f.elements.area.value = p.area || ""; f.elements.note.value = p.note || "";
+  setAreaList(p.siteId);
   const can = isOwner();
   for (const el of f.elements) if (el.name) el.disabled = !can;
   $("#phSave").hidden = $("#phDelete").hidden = !can;
@@ -979,8 +1053,9 @@ function renderShare(){
   box.innerHTML = sortedSites().map(s => `<label class="check"><input type="checkbox" value="${esc(s.id)}"${checked.has(s.id) || was.has(s.id) ? " checked" : ""}>${esc(s.name)}</label>`).join("") || `<span class="bk-note">還沒有案場。</span>`;
 
   const links = [...state.links].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-  $("#linkList").innerHTML = links.length ? links.map(l => `<div class="item${l.active ? "" : " off"}"><div class="main"><b>${esc(siteById(l.siteId)?.name || "（已刪除的案場）")}・${esc(l.label)}</b><small>${l.active ? "使用中" : "已停用"}・建立於 ${fmtShort(ymd(new Date(l.createdAt || 0)))}</small></div>
+  $("#linkList").innerHTML = links.length ? links.map(l => `<div class="item${l.active ? "" : " off"}"><div class="main"><b>${esc(siteById(l.siteId)?.name || "（已刪除的案場）")}・${esc(l.label)}</b><small>${l.active ? "使用中" : "已停用"}・${l.canView ? "可上傳、可看照片" : "只能上傳"}・建立於 ${fmtShort(ymd(new Date(l.createdAt || 0)))}</small></div>
       ${l.active ? `<button class="btn small" data-act="link-copy" data-token="${esc(l.token)}">複製連結</button>` : ""}
+      <button class="btn small" data-act="link-view" data-token="${esc(l.token)}">${l.canView ? "改成只能上傳" : "允許看照片"}</button>
       <button class="btn small" data-act="link-toggle" data-token="${esc(l.token)}">${l.active ? "停用" : "重新啟用"}</button>
       <button class="btn small danger" data-act="link-del" data-token="${esc(l.token)}">刪除</button>
       ${l.active && shownLink === l.token ? `<input class="link-url" readonly value="${esc(linkUrl(l.token))}" aria-label="上傳連結" style="flex-basis:100%">` : ""}</div>`).join("") : `<p class="bk-note">還沒有上傳連結。</p>`;
@@ -1041,8 +1116,8 @@ $("#formLink").addEventListener("submit", async e => {
   if (!f.elements.siteId.value){ toast("請先建立案場"); return; }
   const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
   try {
-    const link = await api("createLink", {siteId: f.elements.siteId.value, label: f.elements.label.value.trim()});
-    state.links.push(link); f.elements.label.value = ""; renderShare();
+    const link = await api("createLink", {siteId: f.elements.siteId.value, label: f.elements.label.value.trim(), canView: f.elements.canView.checked});
+    state.links.push(link); f.elements.label.value = ""; f.elements.canView.checked = false; renderShare();
     await copyLink(link.token);
   } catch (err) { toast(err.message); }
   finally { btn.disabled = false; }
@@ -1050,6 +1125,11 @@ $("#formLink").addEventListener("submit", async e => {
 async function toggleLink(token){
   const l = state.links.find(x => x.token === token); if (!l) return;
   try { await api("setLink", {token, active: !l.active}); l.active = !l.active; renderShare(); toast(l.active ? "連結已重新啟用" : "連結已停用，工班無法再用它上傳"); }
+  catch (err) { toast(err.message); }
+}
+async function toggleLinkView(token){
+  const l = state.links.find(x => x.token === token); if (!l) return;
+  try { await api("setLink", {token, canView: !l.canView}); l.canView = !l.canView; renderShare(); toast(l.canView ? "這個連結現在可以看照片" : "這個連結現在只能上傳"); }
   catch (err) { toast(err.message); }
 }
 async function removeLink(token){
@@ -1353,16 +1433,30 @@ async function buildPdf(site, photos, o, onProgress){
 }
 
 /* ---------- 工班上傳頁（?u=連結代碼） ---------- */
+const LINK_KEY = "site-photos.link:" + (UPLOAD_TOKEN || "");
+let crewInfo = null;
 async function startCrew(){
   document.title = "上傳施工照片";
   $("#appTitle").textContent = "上傳施工照片";
   $("#tabsWrap").hidden = true;
+  state.me = {role: "crew"};
+  // 先用這台手機上次存的案場資料馬上顯示表單，背景再確認連結仍有效
+  let cached = null; try { cached = JSON.parse(localStorage.getItem(LINK_KEY) || "null"); } catch {}
+  if (cached) buildCrew(cached);
   let info;
-  try { info = await api("linkInfo"); }
-  catch (e) { $("#main").innerHTML = `<div class="card"><h2>無法使用這個連結</h2><p class="err">${esc(e.message)}</p></div>`; return; }
+  try { info = await withRetry(() => api("linkInfo")); }
+  catch (e) {
+    if (cached && !["link", "denied", "notfound"].includes(e.code)) { toast("網路不穩，稍後上傳時會自動重試"); return; }
+    try { localStorage.removeItem(LINK_KEY); } catch {}
+    $("#main").innerHTML = `<div class="card"><h2>無法使用這個連結</h2><p class="err">${esc(e.message)}</p></div>`; return;
+  }
+  try { localStorage.setItem(LINK_KEY, JSON.stringify(info)); } catch {}
+  if (!cached) buildCrew(info); else applyCrewInfo(info);
+}
+function buildCrew(info){
   const savedName = (() => { try { return localStorage.getItem("site-photos.crewName") || ""; } catch { return ""; } })();
   $("#main").innerHTML = `<div class="crew">
-    <div><p class="bk-note">上傳到案場</p><h2 class="site-name">${esc(info.siteName)}</h2></div>
+    <div><p class="bk-note">上傳到案場</p><h2 class="site-name" id="crewSite"></h2></div>
     <form class="box" id="formCrew" novalidate>
       <label>你的名字<input name="by" maxlength="30" autocomplete="name" placeholder="例如：王師傅" value="${esc(savedName)}" required></label>
       <label class="filebox"><span class="pick">選擇照片（可多選）</span><input type="file" name="files" accept="image/*" multiple></label>
@@ -1372,15 +1466,15 @@ async function startCrew(){
         <label>工程項目<select name="phase"></select></label>
       </div>
       <label class="check"><input type="checkbox" name="useExif" checked>照片有拍攝日期時，依拍攝日期歸檔</label>
-      <label>空間位置<input name="area" list="areaList" maxlength="30" placeholder="例如：客廳"></label>
+      <label>空間位置<input name="area" list="areaList" maxlength="30" autocomplete="off" placeholder="自行輸入，例如：1F 收銀區"></label>
       <label>說明<textarea name="note" rows="2" maxlength="300" placeholder="例如：管線配置完成，待驗收"></textarea></label>
       <p class="progress" hidden></p>
       <button type="submit" class="btn primary up-submit" style="min-height:48px;font-size:16px">上傳</button>
     </form>
     <div class="box" id="crewDone" hidden><b id="crewDoneText"></b><div class="done" id="crewThumbs"></div></div>
-    <p class="foot-note">這個連結只能上傳照片，看不到其他照片。上傳後如需修改或刪除，請聯絡設計師。</p>
+    <section id="crewGallery" hidden><div class="panel-h"><h2>案場照片</h2><span class="meta" id="crewCount"></span></div><div id="crewPhotos"><div class="loading">載入中…</div></div></section>
+    <p class="foot-note" id="crewFoot"></p>
   </div>`;
-  $("#areaList").innerHTML = AREAS.map(a => `<option value="${esc(a)}">`).join("");
   const f = $("#formCrew");
   fillPhases(f.elements.phase, "水電");
   let total = 0;
@@ -1400,8 +1494,41 @@ async function startCrew(){
       else if (fails.length){ prog.classList.add("err"); prog.textContent = `已上傳 ${ok.length} 張，${fails.length} 張失敗，請再試一次。`; }
       else { prog.textContent = `已上傳 ${ok.length} 張照片。可以繼續選擇其他照片上傳。`; }
       f.elements.note.value = "";
+      const areas = ok.map(o => o.result && o.result.area).filter(Boolean);
+      if (crewInfo){ crewInfo.areas = [...new Set([...(crewInfo.areas || []), ...areas])]; setCrewAreas(); }
+      if (crewInfo && crewInfo.canView){
+        for (const o of ok) if (o.result && o.result.id){ state.photos.push(o.result); imgs.remember(o.result.id, o.thumbBlob); }
+        renderCrewPhotos();
+      }
     }
   });
+  applyCrewInfo(info);
+}
+function setCrewAreas(){ $("#areaList").innerHTML = (crewInfo.areas || []).map(a => `<option value="${esc(a)}">`).join(""); }
+function applyCrewInfo(info){
+  const had = crewInfo && crewInfo.canView;
+  crewInfo = info;
+  $("#crewSite").textContent = info.siteName;
+  setCrewAreas();
+  $("#crewFoot").textContent = info.canView
+    ? "這個連結可以上傳照片，也可以看這個案場的照片，但不能修改或刪除。"
+    : "這個連結只能上傳照片，看不到其他照片。上傳後如需修改或刪除，請聯絡設計師。";
+  $("#crewGallery").hidden = !info.canView;
+  if (info.canView && !had) loadCrewPhotos();
+}
+async function loadCrewPhotos(){
+  try {
+    const d = await withRetry(() => api("list"));
+    state.sites = [d.site]; state.photos = d.photos || [];
+    renderCrewPhotos();
+  } catch (e) { $("#crewPhotos").innerHTML = `<p class="bk-note">照片載入失敗：${esc(e.message)}</p>`; }
+}
+function renderCrewPhotos(){
+  const groups = groupByDate(state.photos), dates = [...groups.keys()].sort().reverse();
+  $("#crewCount").textContent = state.photos.length ? `${state.photos.length} 張` : "";
+  $("#crewPhotos").innerHTML = dates.length ? dates.map(d => `<section class="dgroup"><h3><span class="d">${fmtShort(d)}</span><span>（${WEEK[parseYmd(d).getDay()]}）</span><span class="c">${groups.get(d).length} 張</span></h3>
+    <div class="pgrid">${groups.get(d).map(tile).join("")}</div></section>`).join("") : `<div class="empty"><p>這個案場還沒有照片。</p></div>`;
+  hydrate($("#crewPhotos"));
 }
 
 /* ---------- 開始 ---------- */
